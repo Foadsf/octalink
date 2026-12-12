@@ -3366,10 +3366,11 @@ class SimulationEngine:
         check_cancelled()
         self.last_port_values = {}
         for b, val in signals.items():
+            bid = getattr(b, "block_id", id(b))
             if isinstance(val, (list, tuple)):
-                self.last_port_values[b.block_id] = f"[{', '.join(f'{float(x):.3g}' for x in val[:3])}]"
+                self.last_port_values[bid] = f"[{', '.join(f'{float(x):.3g}' for x in val[:3])}]"
             else:
-                self.last_port_values[b.block_id] = f"{float(val):.4g}"
+                self.last_port_values[bid] = f"{float(val):.4g}"
         for b in sinks:
             b.scope_t, b.scope_y = logged[b]
             b.scope_labels = labels[b]
