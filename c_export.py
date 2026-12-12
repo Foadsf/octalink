@@ -480,16 +480,14 @@ double OctaLink_NextTime(const OctaLink_State *st, double stop);
     else:
         lines += ["        (void)h; (void)end; (void)tmp; (void)k2; (void)k3; (void)k4;",
                   "        (void)OctaLink_IsStepEvent;"]
-    lines += ["        st->t = next; ++st->step_idx;", "    }",
-              "        /* Snap time to the nearest step*dt grid point so exported times\n"
-              "           match the Python/Octave truth (t = step * dt) bit-for-bit. Pure\n"
-              "           accumulation drifts by ~1e-14 per step, which would shift a Step\n"
-              "           event at t=step_time by one sample (e.g. hardware_crc at t=3.0).\n"
-              "           Rounding to the nearest grid point advances exactly one step per\n"
-              "           call and never skips a sample. */",
-              "        st->t = floor(st->t / OCTALINK_MAX_DT + 0.5) * OCTALINK_MAX_DT;",
+    lines += ["        {",
+              "            double snapped = floor(next / OCTALINK_MAX_DT + 0.5) * OCTALINK_MAX_DT;",
+              "            st->t = (fabs(next - snapped) <= 64.0 * OctaLink_Eps(next) && snapped > st->t) ? snapped : next;",
+              "        }",
+              "        ++st->step_idx;",
               "        OctaLink_Major(st);",
-              "        if (st->status) return;", "}"]
+              "        if (st->status) return;",
+              "    }", "}"]
     source = "\n".join(lines) + "\n"
     # Build both complete contents first; invalid expressions never truncate files.
     temporary = []
