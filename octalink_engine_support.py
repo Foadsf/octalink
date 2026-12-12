@@ -21,10 +21,36 @@ class AlgebraicLoopError(RuntimeError):
     """An algebraic loop that cannot be cut or whose Newton iteration failed."""
 
 
-# Fixed-step solvers a model may select ("solver" in the document).
-SOLVERS = ("rk4", "sdirk4")
-SOLVER_LABELS = {"rk4": "RK4 (explicit)", "sdirk4": "SDIRK4 (implicit, stiff)"}
+# Solvers a model may select ("solver" in the document).
+# "rk4" and "sdirk4" are retained as canonical keys for backwards compatibility
+# with existing OctaLink models; Simulink-standard ode1, ode2, and adaptive
+# Dormand-Prince ode45 are also supported.
+SOLVERS = ("rk4", "ode45", "sdirk4", "ode2", "ode1")
+SOLVER_LABELS = {
+    "rk4": "ode4 (RK4, fixed-step)",
+    "ode45": "ode45 (Dormand-Prince, adaptive)",
+    "sdirk4": "ode14x / SDIRK4 (implicit, stiff)",
+    "ode2": "ode2 (Heun / RK2, fixed-step)",
+    "ode1": "ode1 (Euler, fixed-step)",
+}
 SQRT_EPS = 1.4901161193847656e-08   # sqrt(2**-52), the forward-difference step scale
+
+# Dormand-Prince RK4(5) (MATLAB/Simulink ode45) Butcher tableau coefficients.
+DP5_A = (
+    (),
+    (1 / 5,),
+    (3 / 40, 9 / 40),
+    (44 / 45, -56 / 15, 32 / 9),
+    (19372 / 6561, -25360 / 2187, 64448 / 6561, -212 / 729),
+    (9017 / 3168, -355 / 33, 46732 / 5247, 49 / 176, -5103 / 18656),
+    (35 / 384, 0.0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84),
+)
+DP5_C = (0.0, 1 / 5, 3 / 10, 4 / 5, 8 / 9, 1.0, 1.0)
+DP5_B5 = (35 / 384, 0.0, 500 / 1113, 125 / 192, -2187 / 6784, 11 / 84, 0.0)
+DP5_B4 = (5179 / 57600, 0.0, 7571 / 16695, 393 / 640, -92097 / 339200, 187 / 2100, 1 / 40)
+ODE45_RTOL = 1e-5
+ODE45_ATOL = 1e-8
+ODE45_MAX_SUBSTEPS = 2000
 
 # Hairer & Wanner, Solving ODEs II, Table IV.6.5: SDIRK of order 4, L-stable
 # and stiffly accurate (b = last row of A), so x[n+1] is the last stage. One
@@ -193,6 +219,64 @@ def sdirk4_step(derivative, t, x, f0, h, t_end):
     return y
 
 
+def ode45_interval(derivative, t_start, x_start, f_start, t_target, t_end_limit,
+                   rtol=ODE45_RTOL, atol=ODE45_ATOL):
+    """Integrate x' = derivative(t, x) across [t_start, t_target] with adaptive Dormand-Prince RK4(5).
+
+    Uses ``t_end_limit`` (left limit before a source discontinuity) for evaluations
+    at the right boundary of the interval, matching fixed-step event semantics.
+    """
+    import numpy as np
+    t_cur = float(t_start)
+    x_cur = np.array(x_start, dtype=float)
+    k1 = np.array(f_start, dtype=float)
+    span = float(t_target - t_start)
+    if span <= 0.0:
+        return x_cur
+    h = span
+    h_min = max(1e-12, span * 1e-9)
+    substeps = 0
+
+    def eval_t(t_val):
+        return t_end_limit if t_val >= t_target else t_val
+
+    while t_cur < t_target - 1e-15 * max(1.0, abs(t_target)):
+        substeps += 1
+        if substeps > ODE45_MAX_SUBSTEPS:
+            raise ValueError(f"Adaptive ode45 exceeded {ODE45_MAX_SUBSTEPS} substeps at t={t_cur:g}; "
+                             "system may be stiff — switch to ode14x / SDIRK4.")
+        rem = t_target - t_cur
+        if h > rem:
+            h = rem
+        k2 = derivative(eval_t(t_cur + DP5_C[1] * h), x_cur + h * DP5_A[1][0] * k1)
+        k3 = derivative(eval_t(t_cur + DP5_C[2] * h), x_cur + h * (DP5_A[2][0] * k1 + DP5_A[2][1] * k2))
+        k4 = derivative(eval_t(t_cur + DP5_C[3] * h), x_cur + h * (DP5_A[3][0] * k1 + DP5_A[3][1] * k2 + DP5_A[3][2] * k3))
+        k5 = derivative(eval_t(t_cur + DP5_C[4] * h), x_cur + h * (DP5_A[4][0] * k1 + DP5_A[4][1] * k2 + DP5_A[4][2] * k3 + DP5_A[4][3] * k4))
+        k6 = derivative(eval_t(t_cur + DP5_C[5] * h), x_cur + h * (DP5_A[5][0] * k1 + DP5_A[5][1] * k2 + DP5_A[5][2] * k3 + DP5_A[5][3] * k4 + DP5_A[5][4] * k5))
+        y5 = x_cur + h * (DP5_B5[0] * k1 + DP5_B5[2] * k3 + DP5_B5[3] * k4 + DP5_B5[4] * k5 + DP5_B5[5] * k6)
+        k7 = derivative(eval_t(t_cur + h), y5)
+        y4 = x_cur + h * (DP5_B4[0] * k1 + DP5_B4[2] * k3 + DP5_B4[3] * k4 + DP5_B4[4] * k5 + DP5_B4[5] * k6 + DP5_B4[6] * k7)
+
+        if not (np.all(np.isfinite(y5)) and np.all(np.isfinite(y4))):
+            h *= 0.25
+            if h < h_min:
+                raise ValueError(f"Non-finite ode45 stage at t={t_cur:g}; reduce step size or use SDIRK4.")
+            continue
+
+        scale = atol + rtol * np.maximum(np.abs(x_cur), np.abs(y5))
+        err = float(np.sqrt(np.mean(((y5 - y4) / scale) ** 2)))
+        if err <= 1.0 or h <= h_min:
+            t_cur += h
+            x_cur = y5
+            k1 = k7
+            factor = 4.0 if err == 0.0 else min(4.0, max(0.2, 0.9 * (err ** -0.2)))
+            h = max(h_min, h * factor)
+        else:
+            factor = max(0.1, 0.9 * (err ** -0.2))
+            h = max(h_min, h * factor)
+    return x_cur
+
+
 FUNCTIONS = {name: getattr(math, name) for name in
              ("sin", "cos", "tan", "asin", "acos", "atan", "tanh",
               "exp", "log", "sqrt", "floor", "ceil")}
@@ -235,6 +319,11 @@ def port_counts(kind, params, spec):
         inputs = len(normalize_operators(params["signs"], "+-"))
     elif kind == "Product":
         inputs = len(normalize_operators(params["ops"], "*/"))
+    elif kind == "MinMax":
+        inputs = max(2, min(64, int(params.get("inputs", 2))))
+    elif kind == "Logical Operator":
+        op = str(params.get("operator", "AND")).strip().upper()
+        inputs = 1 if op == "NOT" else max(2, min(64, int(params.get("inputs", 2))))
     return inputs, outputs
 
 

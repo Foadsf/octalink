@@ -15,7 +15,7 @@ dependencies = ["PyQt6>=6.4", "numpy>=1.20", "matplotlib>=3.5"]
 octalink-gui = "octalink_gui:main"
 
 [tool.setuptools]
-py-modules = ["octalink_gui", "mvp_editor", "mvp_model", "octalink_engine_support", "simulation_service", "octave_backend", "c_export", "linear_analysis"]
+py-modules = ["octalink_gui", "mvp_editor", "mvp_model", "octalink_engine_support", "simulation_service", "octave_backend", "c_export", "linear_analysis", "simulink_widgets"]
 
 [tool.setuptools.data-files]
 "share/octalink/examples" = ["examples/*.json"]

@@ -449,6 +449,223 @@ BLOCK_SPECS = {
         "params": {"filename": "octalink_out.csv"},
         "color": "#E8EAF6",
         "symbol": "CSV"
+    },
+    # ---- Extended Simulink-Parity Block Library (+20 Blocks) ----
+    "Ramp": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"slope": "1.0", "start_time": "0.0", "initial_output": "0.0"},
+        "color": "#E8F4F8",
+        "symbol": "Ramp"
+    },
+    "Clock": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {},
+        "color": "#E8F4F8",
+        "symbol": "t"
+    },
+    "Chirp Signal": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"f0": "0.5", "f1": "5.0", "t1": "10.0", "amplitude": "1.0"},
+        "color": "#E8F4F8",
+        "symbol": "Chirp"
+    },
+    "Uniform Random": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"minimum": "-1.0", "maximum": "1.0", "seed": "42", "sample_time": "0.1"},
+        "color": "#E8F4F8",
+        "symbol": "Rand"
+    },
+    "Derivative": {
+        "category": "Continuous",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"tau": "0.01"},
+        "color": "#E8F8F0",
+        "symbol": "du/dt"
+    },
+    "Transport Delay": {
+        "category": "Continuous",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"time_delay": "0.5", "initial_output": "0.0"},
+        "color": "#E8F8F0",
+        "symbol": "e^-sT"
+    },
+    "Discrete-Time Integrator": {
+        "category": "Discrete",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"gain": "1.0", "sample_time": "0.1", "initial_condition": "0.0"},
+        "color": "#E3F2FD",
+        "symbol": "KTs/(z-1)"
+    },
+    "Dead Zone": {
+        "category": "Discontinuities",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"start": "-0.5", "end": "0.5"},
+        "color": "#FCE8E6",
+        "symbol": "DeadZone"
+    },
+    "Rate Limiter": {
+        "category": "Discontinuities",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"rising_slew_rate": "1.0", "falling_slew_rate": "-1.0"},
+        "color": "#FCE8E6",
+        "symbol": "RateLim"
+    },
+    "Backlash": {
+        "category": "Discontinuities",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"deadband_width": "1.0", "initial_output": "0.0"},
+        "color": "#FCE8E6",
+        "symbol": "Backlash"
+    },
+    "Abs": {
+        "category": "Math Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {},
+        "color": "#FFF9E6",
+        "symbol": "|u|"
+    },
+    "Sign": {
+        "category": "Math Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {},
+        "color": "#FFF9E6",
+        "symbol": "sgn"
+    },
+    "Bias": {
+        "category": "Math Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"bias": "1.0"},
+        "color": "#FFF9E6",
+        "symbol": "u+b"
+    },
+    "MinMax": {
+        "category": "Math Operations",
+        "inputs": 2,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"function": "min", "inputs": "2"},
+        "color": "#FFF9E6",
+        "symbol": "min"
+    },
+    "Math Function": {
+        "category": "Math Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"operator": "exp"},
+        "color": "#FFF9E6",
+        "symbol": "e^u"
+    },
+    "Relational Operator": {
+        "category": "Logic & Bit Operations",
+        "inputs": 2,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"operator": "<="},
+        "color": "#EDE7F6",
+        "symbol": "<="
+    },
+    "Logical Operator": {
+        "category": "Logic & Bit Operations",
+        "inputs": 2,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"operator": "AND", "inputs": "2"},
+        "color": "#EDE7F6",
+        "symbol": "AND"
+    },
+    "1-D Lookup Table": {
+        "category": "Lookup Tables",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"breakpoints": "[0, 1, 2, 3]", "table_data": "[0, 1, 4, 9]"},
+        "color": "#E0F2F1",
+        "symbol": "LUT-1D"
+    },
+    "Manual Switch": {
+        "category": "Signal Routing",
+        "inputs": 2,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"position": "1"},
+        "color": "#E8F5E9",
+        "symbol": "ManSw"
+    },
+    "Goto": {
+        "category": "Signal Routing",
+        "inputs": 1,
+        "outputs": 0,
+        "direct_feedthrough": True,
+        "params": {"tag": "A"},
+        "color": "#FFF3E0",
+        "symbol": "[A]"
+    },
+    "From": {
+        "category": "Signal Routing",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"tag": "A"},
+        "color": "#FFF3E0",
+        "symbol": "[A]"
+    },
+    "Display": {
+        "category": "Sinks",
+        "inputs": 1,
+        "outputs": 0,
+        "direct_feedthrough": True,
+        "params": {},
+        "color": "#ECEFF1",
+        "symbol": "0.000"
+    },
+    "XY Graph": {
+        "category": "Sinks",
+        "inputs": 2,
+        "outputs": 0,
+        "direct_feedthrough": True,
+        "params": {"title": "XY Phase Portrait"},
+        "color": "#F4ECF8",
+        "symbol": "XY"
+    },
+    "Terminator": {
+        "category": "Sinks",
+        "inputs": 1,
+        "outputs": 0,
+        "direct_feedthrough": True,
+        "params": {},
+        "color": "#ECEFF1",
+        "symbol": "Term"
     }
 }
 
@@ -1020,6 +1237,132 @@ class BlockItem(QGraphicsItem):
             painter.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
             painter.drawText(QRectF(24, 32, 40, 18), Qt.AlignmentFlag.AlignCenter, "CSV")
 
+        elif self.block_type == "Display":
+            lcd = QRectF(6, 12, self.width - 12, self.height - 24)
+            painter.setPen(QPen(QColor("#455A64"), 1.4))
+            painter.setBrush(QBrush(QColor("#E8F5E9")))
+            painter.drawRoundedRect(lcd, 3, 3)
+            val_txt = getattr(self, "display_value", None)
+            if val_txt is None:
+                if getattr(self, "scope_y", None):
+                    last = self.scope_y[-1]
+                    v = last[0] if isinstance(last, (list, tuple)) and last else last
+                    val_txt = f"{float(v):.4g}"
+                else:
+                    val_txt = "0"
+            painter.setPen(QColor("#1B5E20"))
+            painter.setFont(QFont("Consolas", 10, QFont.Weight.Bold))
+            painter.drawText(lcd, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{val_txt} ")
+
+        elif self.block_type == "Ramp":
+            painter.setPen(QPen(QColor("#90A4AE"), 1.0))
+            painter.drawLine(QPointF(14, 46), QPointF(self.width - 14, 46))
+            painter.drawLine(QPointF(18, 12), QPointF(18, 50))
+            painter.setPen(QPen(QColor("#0277BD"), 2.3))
+            p_ramp = QPainterPath(QPointF(16, 44))
+            p_ramp.lineTo(QPointF(34, 44))
+            p_ramp.lineTo(QPointF(self.width - 16, 16))
+            painter.drawPath(p_ramp)
+
+        elif self.block_type == "Clock":
+            cx, cy, r = self.width / 2, self.height / 2, 18
+            painter.setPen(QPen(QColor("#0277BD"), 1.8))
+            painter.drawEllipse(QPointF(cx, cy), r, r)
+            painter.drawLine(QPointF(cx, cy), QPointF(cx, cy - 12))
+            painter.drawLine(QPointF(cx, cy), QPointF(cx + 9, cy + 4))
+
+        elif self.block_type == "Dead Zone":
+            painter.setPen(QPen(QColor("#90A4AE"), 1.0))
+            painter.drawLine(QPointF(14, self.height / 2), QPointF(self.width - 14, self.height / 2))
+            painter.drawLine(QPointF(self.width / 2, 10), QPointF(self.width / 2, self.height - 10))
+            painter.setPen(QPen(QColor("#C62828"), 2.2))
+            dz = QPainterPath(QPointF(16, self.height - 12))
+            dz.lineTo(QPointF(self.width / 2 - 12, self.height / 2))
+            dz.lineTo(QPointF(self.width / 2 + 12, self.height / 2))
+            dz.lineTo(QPointF(self.width - 16, 12))
+            painter.drawPath(dz)
+
+        elif self.block_type == "Rate Limiter":
+            painter.setPen(QPen(QColor("#90A4AE"), 1.0))
+            painter.drawLine(QPointF(14, self.height / 2), QPointF(self.width - 14, self.height / 2))
+            painter.drawLine(QPointF(self.width / 2, 10), QPointF(self.width / 2, self.height - 10))
+            painter.setPen(QPen(QColor("#D84315"), 2.1))
+            painter.drawLine(QPointF(20, self.height - 14), QPointF(self.width - 20, 14))
+
+        elif self.block_type == "Backlash":
+            painter.setPen(QPen(QColor("#90A4AE"), 1.0))
+            painter.drawLine(QPointF(14, self.height / 2), QPointF(self.width - 14, self.height / 2))
+            painter.setPen(QPen(QColor("#C62828"), 1.9))
+            painter.drawLine(QPointF(24, self.height - 14), QPointF(self.width - 34, 14))
+            painter.drawLine(QPointF(34, self.height - 14), QPointF(self.width - 24, 14))
+            painter.drawLine(QPointF(24, self.height - 14), QPointF(34, self.height - 14))
+            painter.drawLine(QPointF(self.width - 34, 14), QPointF(self.width - 24, 14))
+
+        elif self.block_type == "1-D Lookup Table":
+            painter.setPen(QPen(QColor("#90A4AE"), 1.0))
+            painter.drawLine(QPointF(14, 46), QPointF(self.width - 14, 46))
+            painter.drawLine(QPointF(18, 12), QPointF(18, 48))
+            painter.setPen(QPen(QColor("#00695C"), 2.2))
+            lp = QPainterPath(QPointF(18, 44))
+            lp.lineTo(QPointF(36, 36))
+            lp.lineTo(QPointF(54, 20))
+            lp.lineTo(QPointF(self.width - 16, 14))
+            painter.drawPath(lp)
+
+        elif self.block_type == "Manual Switch":
+            pos = int(float(self.params.get("position", 1)))
+            painter.setPen(QPen(QColor("#2E7D32"), 2.2))
+            painter.drawEllipse(QPointF(22, 18), 3, 3)
+            painter.drawEllipse(QPointF(22, self.height - 18), 3, 3)
+            painter.drawEllipse(QPointF(self.width - 20, self.height / 2), 3, 3)
+            target_y = 18 if pos == 1 else self.height - 18
+            painter.drawLine(QPointF(self.width - 20, self.height / 2), QPointF(22, target_y))
+
+        elif self.block_type in ("Goto", "From"):
+            tag = str(self.params.get("tag", "A"))
+            painter.setPen(QColor("#E65100"))
+            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"[{tag}]")
+
+        elif self.block_type == "Terminator":
+            painter.setPen(QPen(QColor("#37474F"), 2.0))
+            cy = self.height / 2
+            painter.drawLine(QPointF(16, cy), QPointF(48, cy))
+            painter.drawLine(QPointF(48, cy - 14), QPointF(48, cy + 14))
+            painter.drawLine(QPointF(55, cy - 9), QPointF(55, cy + 9))
+            painter.drawLine(QPointF(62, cy - 4), QPointF(62, cy + 4))
+
+        elif self.block_type == "XY Graph":
+            scr = QRectF(14, 10, self.width - 28, self.height - 20)
+            painter.setPen(QPen(QColor("#37474F"), 1.4))
+            painter.setBrush(QBrush(QColor("#FFFFFF")))
+            painter.drawRoundedRect(scr, 3, 3)
+            painter.setPen(QPen(QColor("#0072BD"), 1.8))
+            painter.drawEllipse(QPointF(scr.center().x(), scr.center().y()), 14, 10)
+
+        elif self.block_type == "Relational Operator":
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(self.params.get("operator", "<=")))
+
+        elif self.block_type == "Logical Operator":
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(self.params.get("operator", "AND")).upper())
+
+        elif self.block_type == "MinMax":
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(self.params.get("function", "min")))
+
+        elif self.block_type == "Math Function":
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(self.params.get("operator", "exp")))
+
+        elif self.block_type == "Bias":
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"u+{self.params.get('bias', '1')}")
+
+        elif self.block_type == "Discrete-Time Integrator":
+            painter.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "K Ts\n────\nz - 1")
+
+        elif self.block_type == "Transport Delay":
+            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"Delay\n{self.params.get('time_delay', '0.5')}s")
+
         else:
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.spec["symbol"])
 
@@ -1048,48 +1391,19 @@ SIMULINK_TRACE_COLORS = ["#FFE600", "#00E676", "#00B0FF", "#FF5252", "#E040FB", 
 
 
 class ScopeDialog(QDialog):
-    def __init__(self, block: BlockItem, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(f"OctaLink Multi-Channel Scope — {block.name}")
-        self.setWindowIcon(make_svg_icon("cat_Sinks"))
-        self.resize(780, 520)
-        layout = QVBoxLayout(self)
+    """Authentic Simulink Scope delegating to EnhancedScopeDialog (Dark/Light, Stacked, Cursors, Stats)."""
 
-        fig = Figure(figsize=(7.2, 4.4), dpi=100)
-        fig.patch.set_facecolor("#1E1E1E")
-        self.canvas = FigureCanvas(fig)
-        self.toolbar = NavigationToolbar(self.canvas, self)
-        self.toolbar.setStyleSheet("background: #F0F0F0; color: #242424; border: none;")
-        layout.addWidget(self.toolbar)
-        layout.addWidget(self.canvas)
+    def __new__(cls, block: BlockItem, parent=None):
+        from simulink_widgets import EnhancedScopeDialog
+        return EnhancedScopeDialog(block, parent=parent, icon=make_svg_icon("cat_Sinks"))
 
-        ax = fig.add_subplot(111)
-        ax.set_facecolor("#121212")
-        if len(block.scope_t) > 0 and len(block.scope_y) > 0:
-            y_matrix = np.array(block.scope_y, dtype=float)
-            if y_matrix.ndim == 1:
-                y_matrix = y_matrix.reshape(-1, 1)
 
-            num_channels = y_matrix.shape[1]
-            for ch in range(num_channels):
-                color = SIMULINK_TRACE_COLORS[ch % len(SIMULINK_TRACE_COLORS)]
-                label = (
-                    block.scope_labels[ch]
-                    if ch < len(block.scope_labels) else f"Channel {ch + 1}"
-                )
-                ax.plot(block.scope_t, y_matrix[:, ch], color=color, linewidth=2.0, label=label)
+class XYGraphDialog(QDialog):
+    """Authentic Simulink XY Graph sink window."""
 
-            ax.legend(facecolor="#1E1E1E", edgecolor="#444444", labelcolor="white", loc="best")
-        else:
-            ax.text(0.5, 0.5, "No simulation data yet. Click 'Run' first.",
-                    color="#AAAAAA", ha="center", va="center", transform=ax.transAxes)
-
-        ax.set_title(block.params.get("title", "Scope"), color="white", fontsize=11)
-        ax.set_xlabel("Time (s)", color="#CCCCCC")
-        ax.set_ylabel("Amplitude", color="#CCCCCC")
-        ax.tick_params(colors="#CCCCCC")
-        ax.grid(True, linestyle="--", alpha=0.3, color="#888888")
-        fig.tight_layout()
+    def __new__(cls, block: BlockItem, parent=None):
+        from simulink_widgets import XYGraphDialog as _XY
+        return _XY(block, parent=parent, icon=make_svg_icon("cat_Sinks"))
 
 
 class LinearAnalysisDialog(QDialog):
@@ -1410,6 +1724,16 @@ class SimCanvasScene(QGraphicsScene):
                     self.parent_window.open_subsystem_scene(item.sub_scene)
                 elif item.block_type == "Scope":
                     ScopeDialog(item, self.parent_window).exec()
+                elif item.block_type == "XY Graph":
+                    XYGraphDialog(item, self.parent_window).exec()
+                elif item.block_type == "Manual Switch":
+                    if self.parent_window and hasattr(self.parent_window, "push_undo_snapshot"):
+                        self.parent_window.push_undo_snapshot()
+                    cur = str(item.params.get("position", "1")).strip()
+                    item.params["position"] = "2" if cur == "1" else "1"
+                    item.update()
+                    if self.parent_window and hasattr(self.parent_window, "show_properties"):
+                        self.parent_window.show_properties()
                 else:
                     ParamDialog(item, self.parent_window).exec()
                 return
@@ -1565,12 +1889,18 @@ class SimulationEngine:
 
     def flatten_hierarchy(self, root_scene: SimCanvasScene):
         prim_blocks = []
+        goto_by_tag = {}
 
         def collect(scene: SimCanvasScene):
             for b in scene.blocks:
                 if b.block_type == "Subsystem":
                     collect(b.sub_scene)
-                elif b.block_type not in ("Inport", "Outport"):
+                elif b.block_type == "Goto":
+                    tag = str(b.params.get("tag", "A")).strip()
+                    if tag in goto_by_tag:
+                        raise ValueError(f"Duplicate Goto tag '{tag}' on block {b.name}.")
+                    goto_by_tag[tag] = b
+                elif b.block_type not in ("Inport", "Outport", "From"):
                     prim_blocks.append(b)
 
         collect(root_scene)
@@ -1586,6 +1916,13 @@ class SimulationEngine:
 
             src_port = in_port.wires[0].start_port
             src_blk = src_port.parent_block
+
+            if src_blk.block_type == "From":
+                tag = str(src_blk.params.get("tag", "A")).strip()
+                goto_blk = goto_by_tag.get(tag)
+                if goto_blk is None or not goto_blk.in_ports:
+                    raise ValueError(f"{src_blk.name}: no matching Goto block with tag '{tag}'.")
+                return resolve_source(goto_blk.in_ports[0], visited)
 
             if src_blk.block_type == "Inport":
                 parent_sub = src_blk.scene().owner_subsystem
@@ -1653,11 +1990,12 @@ class SimulationEngine:
             p = {}
             for k, v in b.params.items():
                 try:
-                    if k in ("signs", "ops", "operator", "expression", "title", "filename", "multiplication"):
+                    if k in ("signs", "ops", "operator", "expression", "title", "filename",
+                             "multiplication", "function", "tag", "format"):
                         p[k] = str(v).strip()
                     elif b.block_type == "Stateflow Chart" and k in ("initial_state", "states", "transitions"):
                         p[k] = str(v).strip()
-                    elif k in ("numerator", "denominator", "x0", "zeros", "poles"):
+                    elif k in ("numerator", "denominator", "x0", "zeros", "poles", "breakpoints", "table_data"):
                         p[k] = self.eval_vector(v)
                     elif k in ("A", "B", "C", "D") or (k == "gain" and b.block_type == "Gain"):
                         p[k] = self.eval_matrix(v)
@@ -1666,9 +2004,28 @@ class SimulationEngine:
                 except ValueError as exc:
                     raise ValueError(f"{b.name}: invalid {k}: {exc}") from exc
             discrete = ("Unit Delay", "Zero-Order Hold", "Discrete Transfer Fcn",
-                        "Discrete Zero-Pole", "Stateflow Chart")
+                        "Discrete Zero-Pole", "Stateflow Chart",
+                        "Discrete-Time Integrator", "Uniform Random")
             if b.block_type in discrete and p["sample_time"] <= 0:
                 raise ValueError(f"{b.name}: sample_time must be positive.")
+            if b.block_type == "Dead Zone" and p["start"] > p["end"]:
+                raise ValueError(f"{b.name}: Dead Zone start must not exceed end.")
+            if b.block_type == "Rate Limiter" and p["falling_slew_rate"] > p["rising_slew_rate"]:
+                raise ValueError(f"{b.name}: falling_slew_rate must not exceed rising_slew_rate.")
+            if b.block_type == "Backlash" and p["deadband_width"] < 0:
+                raise ValueError(f"{b.name}: deadband_width must be nonnegative.")
+            if b.block_type == "Derivative" and p["tau"] <= 0:
+                raise ValueError(f"{b.name}: Derivative filter time constant tau must be positive.")
+            if b.block_type == "Transport Delay" and p["time_delay"] < 0:
+                raise ValueError(f"{b.name}: time_delay must be nonnegative.")
+            if b.block_type == "1-D Lookup Table":
+                bp, td = p["breakpoints"], p["table_data"]
+                if len(bp) < 2 or len(bp) != len(td):
+                    raise ValueError(f"{b.name}: breakpoints and table_data must have equal length >= 2.")
+                if any(bp[i] >= bp[i + 1] for i in range(len(bp) - 1)):
+                    raise ValueError(f"{b.name}: breakpoints must be strictly increasing.")
+            if b.block_type == "Uniform Random" and p["minimum"] > p["maximum"]:
+                raise ValueError(f"{b.name}: minimum must not exceed maximum.")
             if b.block_type == "Saturation" and p["lower_limit"] > p["upper_limit"]:
                 raise ValueError(f"{b.name}: lower_limit must not exceed upper_limit.")
             if b.block_type == "Relay" and p["switch_off_point"] > p["switch_on_point"]:
@@ -1725,6 +2082,11 @@ class SimulationEngine:
                 state_slices[b] = slice(total_states, total_states + 1)
                 total_states += 1
                 has_direct_ft[b] = False
+            elif b.block_type == "Derivative":
+                # Filtered derivative: x' = (u - x)/tau, y = (u - x)/tau
+                state_slices[b] = slice(total_states, total_states + 1)
+                total_states += 1
+                has_direct_ft[b] = True
             elif b.block_type == "PID Controller":
                 state_slices[b] = slice(total_states, total_states + 2)
                 total_states += 2
@@ -1815,7 +2177,7 @@ class SimulationEngine:
             self.name = ", ".join(b.name for b in cuts)
 
     # Never loop variables: their outputs are vectors by construction.
-    UNCUTTABLE = ("Mux", "Demux", "Scope", "To CSV")
+    UNCUTTABLE = ("Mux", "Demux", "Scope", "To CSV", "Display", "XY Graph", "Terminator")
 
     def order_direct(self, blocks, source_map, has_direct_ft):
         """Evaluation order of direct-feedthrough blocks, plus algebraic loops.
@@ -1897,9 +2259,10 @@ class SimulationEngine:
             order.extend(u.members if isinstance(u, self.AlgebraicLoop) else [u])
         return order, loops
 
-    VECTOR_INPUT_BLOCKS = ("Mux", "Demux", "Scope", "To CSV", "Octave Function", "Gain")
+    VECTOR_INPUT_BLOCKS = ("Mux", "Demux", "Scope", "To CSV", "Display", "Terminator", "Octave Function", "Gain")
     DISCRETE_BLOCKS = ("Unit Delay", "Zero-Order Hold", "Discrete Transfer Fcn",
-                       "Discrete Zero-Pole", "Stateflow Chart")
+                       "Discrete Zero-Pole", "Stateflow Chart",
+                       "Discrete-Time Integrator", "Uniform Random")
 
     def _infer_widths(self, blocks, source_map, parsed, ss_models, has_direct_ft, sorted_direct, loops=()):
         """Static output widths; Demux records its channel count (1 per port).
@@ -1928,8 +2291,10 @@ class SimulationEngine:
                 return sum(inputs)
             if kind == "Demux":
                 return int(p["outputs"])
-            if kind in ("Scope", "To CSV"):
+            if kind in ("Scope", "To CSV", "Display", "Terminator"):
                 return inputs[0]
+            if kind == "XY Graph":
+                return 2
             if kind == "Gain":
                 gain, n = p["gain"], inputs[0]
                 if isinstance(gain, float):
@@ -2017,6 +2382,8 @@ class SimulationEngine:
                 return [visible if hidden else f"{src.name}[{port_idx + 1}]"]
             width = self.signal_widths.get(src, 1)
             return [f"{visible}[{i + 1}]" for i in range(width)] if width > 1 else [visible]
+        if scope_blk.block_type == "XY Graph":
+            return channel_labels(scope_blk, 0)[:1] + channel_labels(scope_blk, 1)[:1]
         return channel_labels(scope_blk, 0)
 
     @staticmethod
@@ -2070,9 +2437,15 @@ class SimulationEngine:
 
     def _build_evaluator(self, blocks, source_map, parsed, state_slices, ss_models,
                          has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=0.01,
-                         Z_dtf=None, Z_chart=None, algebraic_loops=()):
+                         Z_dtf=None, Z_chart=None, algebraic_loops=(),
+                         Z_dint=None, Z_rand=None, Z_ratelim=None, Z_backlash=None, Z_tdelay=None):
         Z_dtf = {} if Z_dtf is None else Z_dtf
         Z_chart = {} if Z_chart is None else Z_chart
+        Z_dint = {} if Z_dint is None else Z_dint
+        Z_rand = {} if Z_rand is None else Z_rand
+        Z_ratelim = {} if Z_ratelim is None else Z_ratelim
+        Z_backlash = {} if Z_backlash is None else Z_backlash
+        Z_tdelay = {} if Z_tdelay is None else Z_tdelay
         discrete_tf = ("Discrete Transfer Fcn", "Discrete Zero-Pole")
 
         def hit_now(b, update_discrete, step_idx, sample_hits):
@@ -2204,8 +2577,112 @@ class SimulationEngine:
                 if len(in_vec) != num_out:
                     raise ValueError(f"{b.name}: Demux expects {num_out} channels, received {len(in_vec)}.")
                 return in_vec
-            elif b.block_type in ("Scope", "To CSV"):
+            elif b.block_type in ("Scope", "To CSV", "Display", "Terminator"):
                 return self._as_vector(raw_inputs[0]) if raw_inputs else [0.0]
+            elif b.block_type == "XY Graph":
+                x_v = self._as_scalar(raw_inputs[0]) if len(raw_inputs) > 0 else 0.0
+                y_v = self._as_scalar(raw_inputs[1]) if len(raw_inputs) > 1 else 0.0
+                return [x_v, y_v]
+            elif b.block_type == "Derivative":
+                x_d = float(state_vec[state_slices[b]][0])
+                return (u0 - x_d) / p["tau"]
+            elif b.block_type == "Dead Zone":
+                if u0 < p["start"]:
+                    return u0 - p["start"]
+                if u0 > p["end"]:
+                    return u0 - p["end"]
+                return 0.0
+            elif b.block_type == "Rate Limiter":
+                st = Z_ratelim[b]
+                if st["t"] is None:
+                    val = u0
+                else:
+                    delta_t = t - st["t"]
+                    if delta_t <= 0.0:
+                        val = st["y"]
+                    else:
+                        lo = st["y"] + p["falling_slew_rate"] * delta_t
+                        hi = st["y"] + p["rising_slew_rate"] * delta_t
+                        val = min(max(u0, lo), hi)
+                if update_discrete:
+                    st["t"] = t
+                    st["y"] = val
+                return val
+            elif b.block_type == "Backlash":
+                half = 0.5 * p["deadband_width"]
+                y_prev = Z_backlash[b]
+                if u0 > y_prev + half:
+                    val = u0 - half
+                elif u0 < y_prev - half:
+                    val = u0 + half
+                else:
+                    val = y_prev
+                if update_discrete:
+                    Z_backlash[b] = val
+                return val
+            elif b.block_type == "Abs":
+                return abs(u0)
+            elif b.block_type == "Sign":
+                return 1.0 if u0 > 0.0 else (-1.0 if u0 < 0.0 else 0.0)
+            elif b.block_type == "Bias":
+                return u0 + p["bias"]
+            elif b.block_type == "MinMax":
+                vals = [self._as_scalar(v) for v in raw_inputs]
+                return max(vals) if p["function"].lower() == "max" else min(vals)
+            elif b.block_type == "Math Function":
+                op = p["operator"].lower()
+                if op == "exp":
+                    return math.exp(u0)
+                if op == "log":
+                    return math.log(u0)
+                if op == "log10":
+                    return math.log10(u0)
+                if op == "sqrt":
+                    return math.sqrt(u0)
+                if op == "square":
+                    return u0 * u0
+                if op == "reciprocal":
+                    return 1.0 / u0
+                if op == "floor":
+                    return float(math.floor(u0))
+                if op == "ceil":
+                    return float(math.ceil(u0))
+                raise ValueError(f"{b.name}: unsupported Math Function operator '{op}'.")
+            elif b.block_type == "Relational Operator":
+                u1 = self._as_scalar(raw_inputs[1]) if len(raw_inputs) > 1 else 0.0
+                op = p["operator"]
+                ops_map = {
+                    "==": u0 == u1, "~=": u0 != u1, "!=": u0 != u1,
+                    "<": u0 < u1, "<=": u0 <= u1, ">": u0 > u1, ">=": u0 >= u1,
+                }
+                if op not in ops_map:
+                    raise ValueError(f"{b.name}: unsupported Relational Operator '{op}'.")
+                return 1.0 if ops_map[op] else 0.0
+            elif b.block_type == "Logical Operator":
+                op = p["operator"].upper()
+                bits = [self._as_scalar(v) != 0.0 for v in raw_inputs]
+                if op == "NOT":
+                    return 1.0 if not bits[0] else 0.0
+                if op == "AND":
+                    return 1.0 if all(bits) else 0.0
+                if op == "OR":
+                    return 1.0 if any(bits) else 0.0
+                if op == "NAND":
+                    return 1.0 if not all(bits) else 0.0
+                if op == "NOR":
+                    return 1.0 if not any(bits) else 0.0
+                if op == "XOR":
+                    acc = False
+                    for bit in bits:
+                        acc = acc ^ bit
+                    return 1.0 if acc else 0.0
+                raise ValueError(f"{b.name}: unsupported Logical Operator '{op}'.")
+            elif b.block_type == "1-D Lookup Table":
+                return float(np.interp(u0, p["breakpoints"], p["table_data"]))
+            elif b.block_type == "Manual Switch":
+                pos = int(p["position"])
+                u1 = self._as_scalar(raw_inputs[1]) if len(raw_inputs) > 1 else 0.0
+                return u0 if pos == 1 else u1
 
         from octalink_engine_support import solve_algebraic_loop
         loop_of = {b: loop for loop in algebraic_loops for b in loop.members}
@@ -2261,6 +2738,45 @@ class SimulationEngine:
                         out_signals[b] = p["value"]
                     elif b.block_type == "Pulse Generator":
                         out_signals[b] = self.pulse_value(p, t)
+                    elif b.block_type == "Ramp":
+                        out_signals[b] = p["initial_output"] + (p["slope"] * (t - p["start_time"]) if t >= p["start_time"] else 0.0)
+                    elif b.block_type == "Clock":
+                        out_signals[b] = float(t)
+                    elif b.block_type == "Chirp Signal":
+                        f0, f1, t1, amp = p["f0"], p["f1"], max(1e-9, p["t1"]), p["amplitude"]
+                        k_chirp = (f1 - f0) / t1
+                        out_signals[b] = amp * math.sin(2.0 * math.pi * (f0 * t + 0.5 * k_chirp * t * t))
+                    elif b.block_type == "Uniform Random":
+                        if hit_now(b, update_discrete, step_idx, sample_hits):
+                            st = Z_rand[b]
+                            # Deterministic 32-bit LCG for reproducible Python/Octave/C parity
+                            st["state"] = (1664525 * st["state"] + 1013904223) & 0xFFFFFFFF
+                            u01 = st["state"] / 4294967296.0
+                            st["y"] = p["minimum"] + (p["maximum"] - p["minimum"]) * u01
+                        out_signals[b] = Z_rand[b]["y"]
+                    elif b.block_type == "Discrete-Time Integrator":
+                        out_signals[b] = float(Z_dint[b])
+                    elif b.block_type == "Transport Delay":
+                        td = p["time_delay"]
+                        hist = Z_tdelay[b]
+                        t_q = t - td
+                        if td <= 0.0 or not hist or t_q <= hist[0][0]:
+                            out_signals[b] = p["initial_output"]
+                        elif t_q >= hist[-1][0]:
+                            out_signals[b] = hist[-1][1]
+                        else:
+                            # Binary search linear interpolation in history buffer
+                            lo, hi = 0, len(hist) - 1
+                            while hi - lo > 1:
+                                mid = (lo + hi) // 2
+                                if hist[mid][0] <= t_q:
+                                    lo = mid
+                                else:
+                                    hi = mid
+                            t0_h, y0_h = hist[lo]
+                            t1_h, y1_h = hist[hi]
+                            frac = (t_q - t0_h) / max(1e-15, t1_h - t0_h)
+                            out_signals[b] = y0_h + frac * (y1_h - y0_h)
                     elif b.block_type == "Integrator":
                         out_signals[b] = float(state_vec[state_slices[b]][0])
                     elif b.block_type == "Unit Delay":
@@ -2296,6 +2812,10 @@ class SimulationEngine:
                 u_in = self._as_scalar(self._extract_port_signal(out_signals, conn))
                 if b.block_type == "Integrator":
                     dX[sl] = u_in
+                elif b.block_type == "Derivative":
+                    p = parsed[b]
+                    x_d = state_vec[sl][0]
+                    dX[sl] = (u_in - x_d) / p["tau"]
                 elif b.block_type == "PID Controller":
                     p = parsed[b]
                     x_I, x_D = state_vec[sl]
@@ -2326,7 +2846,7 @@ class SimulationEngine:
         monotone values in [0, 1]. Run against a detached model in GUI workers.
         Scope results and CSV sinks are published only on successful completion.
         """
-        from octalink_engine_support import SOLVERS, SimulationCancelled, sdirk4_step
+        from octalink_engine_support import SOLVERS, SimulationCancelled, ode45_interval, sdirk4_step
         if solver not in SOLVERS:
             raise ValueError(f"Solver must be one of: {', '.join(SOLVERS)}.")
         t_stop, dt = float(t_stop), float(dt)
@@ -2346,7 +2866,7 @@ class SimulationEngine:
         (blocks, source_map, parsed, state_slices,
          ss_models, has_direct_ft, sorted_direct, total_states) = self.compile_graph(root_scene)
 
-        sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV")]
+        sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV", "Display", "XY Graph")]
         logged = {b: ([], []) for b in sinks}
         labels = {b: self._resolve_scope_labels(b, source_map) for b in sinks}
         sample_periods = {b: parsed[b]["sample_time"] for b in blocks
@@ -2388,6 +2908,15 @@ class SimulationEngine:
         Z_dtf = {b: {"x": np.zeros(ss_models[b][0].shape[0]), "y": 0.0} for b in blocks
                  if b.block_type in ("Discrete Transfer Fcn", "Discrete Zero-Pole")}
         Z_chart = {}
+        Z_dint = {b: parsed[b]["initial_condition"] for b in blocks if b.block_type == "Discrete-Time Integrator"}
+        pending_dint = {}
+        Z_rand = {
+            b: {"state": int(parsed[b]["seed"]) & 0xFFFFFFFF, "y": parsed[b]["minimum"]}
+            for b in blocks if b.block_type == "Uniform Random"
+        }
+        Z_ratelim = {b: {"t": None, "y": 0.0} for b in blocks if b.block_type == "Rate Limiter"}
+        Z_backlash = {b: parsed[b]["initial_output"] for b in blocks if b.block_type == "Backlash"}
+        Z_tdelay = {b: [] for b in blocks if b.block_type == "Transport Delay"}
         for b in blocks:
             if b.block_type == "Stateflow Chart":
                 p = parsed[b]
@@ -2399,7 +2928,8 @@ class SimulationEngine:
         evaluate_network = self._build_evaluator(
             blocks, source_map, parsed, state_slices, ss_models,
             has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=dt,
-            Z_dtf=Z_dtf, Z_chart=Z_chart, algebraic_loops=self.algebraic_loops
+            Z_dtf=Z_dtf, Z_chart=Z_chart, algebraic_loops=self.algebraic_loops,
+            Z_dint=Z_dint, Z_rand=Z_rand, Z_ratelim=Z_ratelim, Z_backlash=Z_backlash, Z_tdelay=Z_tdelay
         )
 
         next_sample = {b: 0 for b in sample_periods}
@@ -2418,13 +2948,21 @@ class SimulationEngine:
             for b in hits:
                 if b in pending_delay:
                     Z_delay[b] = pending_delay[b]
+                if b in pending_dint:
+                    Z_dint[b] = pending_dint[b]
             signals, k1 = evaluate_network(t, X, update_discrete=True, step_idx=step, sample_hits=hits)
+            for b, hist in Z_tdelay.items():
+                u_td = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                hist.append((t, u_td))
             for b in sinks:
                 logged[b][0].append(t)
                 logged[b][1].append(list(signals[b]))
             for b in hits:
                 if b in Z_delay:
                     pending_delay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                elif b in Z_dint:
+                    u_di = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                    pending_dint[b] = Z_dint[b] + parsed[b]["gain"] * parsed[b]["sample_time"] * u_di
                 elif b in Z_dtf and ss_models[b][0].shape[0]:
                     # x[k+1] = A x[k] + B u[k]; the output stays held until the next hit.
                     A, B, _, _ = ss_models[b]
@@ -2442,6 +2980,13 @@ class SimulationEngine:
                 t_end = math.nextafter(t_next, t) if t_next in step_events else t_next
                 if solver == "sdirk4":
                     X = sdirk4_step(lambda time, state: evaluate_network(time, state)[1], t, X, k1, h, t_end)
+                elif solver == "ode45":
+                    X = ode45_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
+                elif solver == "ode1":
+                    X = X + h * k1
+                elif solver == "ode2":
+                    _, k2 = evaluate_network(t_end, X + h * k1)
+                    X = X + 0.5 * h * (k1 + k2)
                 else:
                     _, k2 = evaluate_network(t + 0.5 * h, X + 0.5 * h * k1)
                     _, k3 = evaluate_network(t + 0.5 * h, X + 0.5 * h * k2)
@@ -2633,6 +3178,10 @@ class SimulationEngine:
                 u_in = self._as_scalar(self._extract_port_signal(out_sig, conn))
                 if b.block_type == "Integrator":
                     dX[sl] = u_in
+                elif b.block_type == "Derivative":
+                    p = parsed[b]
+                    x_d = state_vec[sl][0]
+                    dX[sl] = (u_in - x_d) / p["tau"]
                 elif b.block_type == "PID Controller":
                     p = parsed[b]
                     x_I, x_D = x_vec[sl]

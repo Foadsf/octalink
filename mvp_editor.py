@@ -25,31 +25,37 @@ from simulation_service import simulate_document
 
 
 STYLE = """
-QMainWindow, QDialog { background: #f5f5f5; color: #242424; }
+QMainWindow, QDialog { background: #f5f6f7; color: #1f2933; }
 QWidget { font-family: 'Segoe UI'; font-size: 12px; }
 QMenuBar, QToolBar { background: #fafafa; border-bottom: 1px solid #d4d4d4; }
-QToolBar { spacing: 4px; padding: 3px; }
-QTabWidget::pane { border: 0; border-bottom: 1px solid #ccc; background: #f5f5f5; }
-QTabBar::tab { padding: 8px 19px; background: #eee; border: 0; }
-QTabBar::tab:selected { background: #fff; color: #0067b1; border-bottom: 3px solid #0078d4; }
-QGroupBox { border: 0; border-right: 1px solid #d3d3d3; margin-top: 0; }
-QToolButton { padding: 5px 9px; border: 1px solid transparent; border-radius: 2px; }
-QToolButton:hover { background: #e5f1fb; border: 1px solid #a3c9e7; }
-QToolButton:checked { background: #d8eaf9; border: 1px solid #80b8de; }
-QToolButton:disabled { color: #999; }
-QPushButton { padding: 6px 10px; border: 1px solid #c5c5c5; background: #fafafa; border-radius: 2px; }
-QPushButton:hover { background: #e5f1fb; border-color: #80b8de; }
-QLineEdit { padding: 5px; background: white; border: 1px solid #b9b9b9; border-radius: 1px; }
-QLineEdit:focus { border-color: #0078d4; }
+QToolBar { spacing: 4px; padding: 2px; }
+QTabWidget#SimulinkRibbon { background: #0076a8; }
+QTabWidget#SimulinkRibbon::pane { border: 0; border-bottom: 1px solid #c8cdd2; background: #f5f6f7; }
+QTabWidget#SimulinkRibbon > QTabBar { background: #0076a8; qproperty-drawBase: 0; }
+QTabWidget#SimulinkRibbon > QTabBar::tab {
+    padding: 6px 18px; background: transparent; color: #e3f2fa; font-weight: 600;
+    font-size: 11px; letter-spacing: 0.4px; border: 0; border-top-left-radius: 3px; border-top-right-radius: 3px;
+}
+QTabWidget#SimulinkRibbon > QTabBar::tab:hover { background: rgba(255,255,255,0.16); color: #ffffff; }
+QTabWidget#SimulinkRibbon > QTabBar::tab:selected { background: #f5f6f7; color: #005b82; }
+QGroupBox { border: 0; border-right: 1px solid #d5d9de; margin-top: 0; }
+QToolButton { padding: 4px 8px; border: 1px solid transparent; border-radius: 3px; }
+QToolButton:hover { background: #dceeff; border: 1px solid #7bb9e8; }
+QToolButton:checked { background: #cbe5fc; border: 1px solid #4ca6e0; }
+QToolButton:disabled { color: #9aa5b1; }
+QPushButton { padding: 5px 10px; border: 1px solid #bcccdc; background: #f5f6f7; border-radius: 3px; }
+QPushButton:hover { background: #dceeff; border-color: #62b0e8; }
+QLineEdit { padding: 4px 6px; background: white; border: 1px solid #bcccdc; border-radius: 2px; }
+QLineEdit:focus { border-color: #0076a8; }
 QDockWidget { font-weight: 600; }
-QDockWidget::title { background: #eaeaea; padding: 7px; border-bottom: 1px solid #ccc; }
+QDockWidget::title { background: #e7eaee; padding: 5px 8px; border-bottom: 1px solid #cfd5dc; font-size: 11px; }
 QTreeWidget, QListWidget, QPlainTextEdit { background: white; border: 1px solid #dedede; }
-QTreeWidget::item { padding: 5px 2px; }
+QTreeWidget::item { padding: 4px 2px; }
 QListWidget::item { padding: 4px 4px; }
-QTreeWidget::item:selected, QListWidget::item:selected { background: #d8eaf9; color: #222; }
-QStatusBar { background: #f0f0f0; border-top: 1px solid #d2d2d2; }
+QTreeWidget::item:selected, QListWidget::item:selected { background: #cce4f7; color: #102a43; }
+QStatusBar { background: #eceff2; border-top: 1px solid #cfd5dc; }
 QProgressBar { border: 1px solid #ccc; background: white; text-align: center; }
-QProgressBar::chunk { background: #4b9bd5; }
+QProgressBar::chunk { background: #0076a8; }
 """
 
 
@@ -406,7 +412,11 @@ def create_mvp_window(base, module):
                 "Run": self.action("Run", self.on_run_clicked, "Ctrl+R"),
                 "Check": self.action("Check Model", self.check_model, "Ctrl+D"),
                 "Workspace": self.action("Model Workspace...", self.edit_model_workspace, "Ctrl+Shift+W"),
+                "ConfigParams": self.action("Model Settings...", self.open_config_params, "Ctrl+E"),
+                "DataInspector": self.action("Data Inspector", self.open_data_inspector),
+                "AutoArrange": self.action("Auto-Arrange", self.auto_arrange_diagram, "Ctrl+Shift+A"),
             }
+            self.run_archive = []
             file_menu = self.menuBar().addMenu("File")
             for key in ("New", "Open", "Save", "Save As"):
                 file_menu.addAction(self.actions_map[key])
@@ -423,7 +433,9 @@ def create_mvp_window(base, module):
                 edit.addAction(self.actions_map[key])
             modeling_menu = self.menuBar().addMenu("Modeling")
             modeling_menu.addAction(self.actions_map["Workspace"])
+            modeling_menu.addAction(self.actions_map["ConfigParams"])
             modeling_menu.addAction(self.actions_map["Check"])
+            modeling_menu.addAction(self.actions_map["AutoArrange"])
             # Simulation menu: every run control is also a menu action, which
             # keyboard users and UI Automation can reach (the engine combo's
             # accessible value is read-only).
@@ -476,7 +488,8 @@ def create_mvp_window(base, module):
             ribbon_host = QToolBar("Toolstrip", self)
             ribbon_host.setMovable(False)
             self.ribbon = QTabWidget()
-            self.ribbon.setFixedHeight(123)
+            self.ribbon.setObjectName("SimulinkRibbon")
+            self.ribbon.setFixedHeight(124)
             self.ribbon.setMinimumWidth(620)
             ribbon_host.addWidget(self.ribbon)
             self.addToolBar(ribbon_host)
@@ -570,6 +583,7 @@ def create_mvp_window(base, module):
             row.addLayout(engines)
             row = group(simulation, "Results")
             tool(row, "Open Scopes", self.open_scopes, "cat_Sinks")
+            tool(row, "Data Inspector", self.open_data_inspector, "bode")
             tool(row, "Export CSV", self.export_scope_csv)
             simulation.addStretch()
             modeling = tab("Modeling")
@@ -578,6 +592,7 @@ def create_mvp_window(base, module):
                 button = QToolButton()
                 button.setDefaultAction(self.actions_map[key])
                 row.addWidget(button)
+            tool(row, "Model Settings", self.open_config_params, "subsystem")
             row = group(modeling, "Edit")
             for key in ("Undo", "Redo", "Copy", "Paste", "Delete"):
                 button = QToolButton()
@@ -591,6 +606,7 @@ def create_mvp_window(base, module):
             modeling.addStretch()
             formatting = tab("Format")
             row = group(formatting, "Layout")
+            tool(row, "Auto-Arrange", self.auto_arrange_diagram, "subsystem")
             tool(row, "Align Centers", lambda: self.align_selection(False))
             tool(row, "Align Middles", lambda: self.align_selection(True))
             tool(row, "Fit to View", self.fit_diagram)
@@ -793,12 +809,16 @@ def create_mvp_window(base, module):
             while self.properties_layout.count():
                 item = self.properties_layout.takeAt(0)
                 if item.widget():
-                    item.widget().deleteLater()
+                    w = item.widget()
+                    w.setParent(None)
+                    w.deleteLater()
                 elif item.layout():
                     while item.layout().count():
                         child = item.layout().takeAt(0)
                         if child.widget():
-                            child.widget().deleteLater()
+                            cw = child.widget()
+                            cw.setParent(None)
+                            cw.deleteLater()
             selected = [b for b in self.current_scene.selectedItems() if isinstance(b, module.BlockItem)]
             self._properties_block = selected[0] if len(selected) == 1 else None
             if self._properties_block is None:
@@ -1438,12 +1458,106 @@ def create_mvp_window(base, module):
         def simulation_result(self, results):
             self._last_csv = results
             blocks, _ = self.sim_engine.flatten_hierarchy(self.root_scene)
+            archived_signals = []
             for block in blocks:
                 if block.block_id in results:
                     block.scope_t, block.scope_y, block.scope_labels = results[block.block_id]
+                    if block.block_type == "Display" and block.scope_y:
+                        last = block.scope_y[-1]
+                        val = last[0] if isinstance(last, (list, tuple)) and last else last
+                        block.display_value = f"{float(val):.4g}"
+                        block.update()
+                    if block.scope_t and block.scope_y:
+                        import numpy as _np
+                        ym = _np.asarray(block.scope_y, dtype=float)
+                        if ym.ndim == 1:
+                            ym = ym.reshape(-1, 1)
+                        for ch in range(ym.shape[1]):
+                            lbl = block.scope_labels[ch] if ch < len(block.scope_labels) else f"{block.name}[{ch+1}]"
+                            archived_signals.append({"label": f"{block.name}: {lbl}", "t": list(block.scope_t), "y": ym[:, ch].tolist()})
             count = max((len(value[0]) for value in results.values()), default=0)
+            if archived_signals:
+                run_num = len(self.run_archive) + 1
+                self.run_archive.append({
+                    "name": f"Run {run_num} ({self.solver_combo.currentData()}, T={self.stop_time_edit.text()}s)",
+                    "samples": count,
+                    "signals": archived_signals,
+                })
+                self.run_archive = self.run_archive[-20:]
             self.log(f"Simulation complete. Stop time {self.stop_time_edit.text()} s; {count} logged samples.")
             self.open_scopes()
+
+        def open_config_params(self):
+            from simulink_widgets import ConfigParamsDialog
+            dlg = ConfigParamsDialog(
+                stop_time=self.stop_time_edit.text(),
+                dt=self.dt_edit.text(),
+                solver=self.solver_combo.currentData(),
+                backend=self.backend_combo.currentData(),
+                curved=self.curved_connections_action.isChecked(),
+                parent=self,
+            )
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                vals = dlg.values()
+                self.stop_time_edit.setText(vals["stop_time"])
+                self.dt_edit.setText(vals["dt"])
+                sidx = self.solver_combo.findData(vals["solver"])
+                if sidx >= 0:
+                    self.solver_combo.setCurrentIndex(sidx)
+                bidx = self.backend_combo.findData(vals["backend"])
+                if bidx >= 0:
+                    self.backend_combo.setCurrentIndex(bidx)
+                self.curved_connections_action.setChecked(vals["curved"])
+                self.set_curved_connections(vals["curved"])
+                self.log(f"Updated Configuration Parameters: solver={vals['solver']}, stop={vals['stop_time']}s, dt={vals['dt']}s.")
+
+        def open_data_inspector(self):
+            from simulink_widgets import DataInspectorDialog
+            if not self.run_archive:
+                QMessageBox.information(self, "Simulation Data Inspector", "Run at least one simulation to inspect and compare signals.")
+                return
+            dlg = DataInspectorDialog(self.run_archive, self)
+            dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            dlg.show()
+
+        def auto_arrange_diagram(self):
+            """Topological Simulink-style left-to-right layout (Sources -> Processing -> Sinks)."""
+            scene = self.current_scene
+            blocks = list(scene.blocks)
+            if not blocks:
+                return
+            self.undo_stack.append(json.dumps(self.serialize_model()))
+            self.redo_stack.clear()
+            preds = {b: set() for b in blocks}
+            succs = {b: set() for b in blocks}
+            for w in scene.wires:
+                if w.start_port and w.end_port:
+                    u, v = w.start_port.parent_block, w.end_port.parent_block
+                    if u in preds and v in preds and u is not v:
+                        preds[v].add(u)
+                        succs[u].add(v)
+            rank = {}
+            remaining = set(blocks)
+            col = 0
+            while remaining:
+                ready = [b for b in remaining if not (preds[b] & remaining)]
+                if not ready:
+                    ready = [min(remaining, key=lambda b: (len(preds[b]), b.pos().x()))]
+                for b in sorted(ready, key=lambda item: item.pos().y()):
+                    rank[b] = col
+                    remaining.discard(b)
+                col += 1
+            by_col = {}
+            for b, c in rank.items():
+                by_col.setdefault(c, []).append(b)
+            for c, col_blocks in sorted(by_col.items()):
+                col_blocks.sort(key=lambda b: b.pos().y())
+                for row_i, b in enumerate(col_blocks):
+                    b.setPos(80 + c * 185, 80 + row_i * 115)
+            for w in scene.wires:
+                w.update_path()
+            self.fit_diagram()
+            self.log(f"Auto-arranged {len(blocks)} block(s) into {len(by_col)} column(s).")
 
         def simulation_finished(self):
             cancelled = self.worker.cancel_event.is_set()
@@ -1459,11 +1573,15 @@ def create_mvp_window(base, module):
             for block in blocks:
                 if block.block_type == "Scope":
                     dialog = module.ScopeDialog(block, self)
-                    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-                    dialog.setModal(False)
-                    dialog.show()
-                    self.scope_windows.append(dialog)
-                    dialog.destroyed.connect(lambda obj=None, d=dialog: self.scope_windows.remove(d) if d in self.scope_windows else None)
+                elif block.block_type == "XY Graph":
+                    dialog = module.XYGraphDialog(block, self)
+                else:
+                    continue
+                dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+                dialog.setModal(False)
+                dialog.show()
+                self.scope_windows.append(dialog)
+                dialog.destroyed.connect(lambda obj=None, d=dialog: self.scope_windows.remove(d) if d in self.scope_windows else None)
 
         def export_scope_csv(self):
             blocks, _ = self.sim_engine.flatten_hierarchy(self.root_scene)

@@ -58,8 +58,9 @@ def export_c_model(document, specs, dt, base_filepath):
     # The C runtime is explicit RK4 with a straight-line evaluation order. The
     # implicit SDIRK4 solver and algebraic-loop Newton run in the Python engine
     # and GNU Octave only; such models are refused before any file is written.
-    if document.get("solver", "rk4") != "rk4":
-        raise ValueError("C export supports the RK4 solver only; this model selects SDIRK4 (implicit). "
+    selected_solver = document.get("solver", "rk4")
+    if selected_solver != "rk4":
+        raise ValueError(f"C export supports the RK4 solver only; this model selects {selected_solver}. "
                          "Select RK4 with a step small enough for its fastest dynamics, or simulate in "
                          "Python/GNU Octave or the exported .m script.")
     if engine.algebraic_loops:

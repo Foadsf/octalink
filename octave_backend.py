@@ -139,7 +139,7 @@ def _compile(document, specs):
     max_intervals = 250000
     if not math.isfinite(stop / dt) or stop / dt > max_intervals:
         raise ValueError("Simulation exceeds 250000 time intervals; increase dt.")
-    sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV")]
+    sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV", "Display", "XY Graph")]
     periods = {b: parsed[b]["sample_time"] for b in blocks
                if b.block_type in engine.DISCRETE_BLOCKS}
     times = [i * dt for i in range(int(math.floor(stop / dt)) + 1)] + [stop]
@@ -286,6 +286,54 @@ endfunction
 '''
 
 
+def _ode45_helper():
+    from octalink_engine_support import ODE45_ATOL, ODE45_MAX_SUBSTEPS, ODE45_RTOL
+    return f'''
+function r = ol_clamp_t(tv, t_target, t_lim)
+  if tv >= t_target, r = t_lim; else r = tv; endif
+endfunction
+function x_cur = ol_ode45(t_start,x_start,z,hits,f_start,t_target,t_end_limit)
+  % Adaptive Dormand-Prince RK4(5) matching MATLAB/Simulink ode45.
+  t_cur = t_start; x_cur = x_start; k1 = f_start;
+  span = t_target - t_start;
+  if span <= 0, return; endif
+  h = span; h_min = max(1e-12, span*1e-9);
+  sub = 0;
+  while t_cur < t_target - 1e-15*max(1, abs(t_target))
+    sub = sub + 1;
+    if sub > {ODE45_MAX_SUBSTEPS}
+      error('OctaLink: adaptive ode45 exceeded max substeps at t=%g; switch to SDIRK4', t_cur);
+    endif
+    rem = t_target - t_cur;
+    if h > rem, h = rem; endif
+    te = @(tv) ol_clamp_t(tv, t_target, t_end_limit);
+    k2 = ol_evaluate(te(t_cur + h/5), x_cur + h*(1/5)*k1, z, false, hits);
+    k3 = ol_evaluate(te(t_cur + 3*h/10), x_cur + h*(3/40*k1 + 9/40*k2), z, false, hits);
+    k4 = ol_evaluate(te(t_cur + 4*h/5), x_cur + h*(44/45*k1 - 56/15*k2 + 32/9*k3), z, false, hits);
+    k5 = ol_evaluate(te(t_cur + 8*h/9), x_cur + h*(19372/6561*k1 - 25360/2187*k2 + 64448/6561*k3 - 212/729*k4), z, false, hits);
+    k6 = ol_evaluate(te(t_cur + h), x_cur + h*(9017/3168*k1 - 355/33*k2 + 46732/5247*k3 + 49/176*k4 - 5103/18656*k5), z, false, hits);
+    y5 = x_cur + h*(35/384*k1 + 500/1113*k3 + 125/192*k4 - 2187/6784*k5 + 11/84*k6);
+    k7 = ol_evaluate(te(t_cur + h), y5, z, false, hits);
+    y4 = x_cur + h*(5179/57600*k1 + 7571/16695*k3 + 393/640*k4 - 92097/339200*k5 + 187/2100*k6 + 1/40*k7);
+    if any(~isfinite(y5)) || any(~isfinite(y4))
+      h = h * 0.25;
+      if h < h_min, error('OctaLink: non-finite ode45 stage at t=%g', t_cur); endif
+      continue;
+    endif
+    sc = {_number(ODE45_ATOL)} + {_number(ODE45_RTOL)}*max(abs(x_cur), abs(y5));
+    err = sqrt(mean(((y5 - y4)./sc).^2));
+    if err <= 1 || h <= h_min
+      t_cur = t_cur + h; x_cur = y5; k1 = k7;
+      if err == 0, fac = 4; else fac = min(4, max(0.2, 0.9*(err^-0.2))); endif
+      h = max(h_min, h*fac);
+    else
+      h = max(h_min, h*max(0.1, 0.9*(err^-0.2)));
+    endif
+  endwhile
+endfunction
+'''
+
+
 def _generate(document, specs, standalone=False):
     from octalink_engine_support import SOLVERS
     solver = document.get("solver", "rk4")
@@ -344,6 +392,8 @@ def _generate(document, specs, standalone=False):
         lines.append(_loop_helpers())
     if solver == "sdirk4":
         lines.append(_sdirk4_helper())
+    elif solver == "ode45":
+        lines.append(_ode45_helper())
     evaluate_lines = ["function [dx,z,out] = ol_evaluate(t,x,z,update,hits)",
                       "%CONSTANTS%",
                       f"dx = zeros({nstates},1);"]
@@ -364,6 +414,66 @@ def _generate(document, specs, standalone=False):
         elif kind == "Pulse Generator":
             expression = (f"ol_pulse(t,{num('amplitude')},{num('period')},{num('pulse_width')},"
                           f"{num('phase_delay')})")
+        elif kind == "Ramp":
+            lines.append(f"if t >= ({num('start_time')}), {target}=({num('initial_output')})+({num('slope')})*(t-({num('start_time')})); else {target}=({num('initial_output')}); endif")
+            expression = None
+        elif kind == "Clock":
+            expression = "t"
+        elif kind == "Chirp Signal":
+            t1_v = max(1e-9, p["t1"])
+            k_c = (p["f1"] - p["f0"]) / t1_v
+            expression = f"{num('amplitude')}*sin(2*pi*({num('f0')}*t+0.5*{_number(k_c)}*t*t))"
+        elif kind == "Derivative":
+            expression = f"({u}-{state(b)})/({num('tau')})"
+        elif kind == "Dead Zone":
+            lines.append(f"if {u}<({num('start')}), {target}={u}-({num('start')}); elseif {u}>({num('end')}), {target}={u}-({num('end')}); else {target}=0; endif")
+            expression = None
+        elif kind == "Abs":
+            expression = f"abs({u})"
+        elif kind == "Sign":
+            expression = f"sign({u})"
+        elif kind == "Bias":
+            expression = f"({u}+{num('bias')})"
+        elif kind == "MinMax":
+            fn = "max" if p["function"].lower() == "max" else "min"
+            expression = f"{fn}([" + ",".join(raw) + "])"
+        elif kind == "Math Function":
+            op = p["operator"].lower()
+            op_map = {"exp": f"exp({u})", "log": f"log({u})", "log10": f"log10({u})",
+                      "sqrt": f"sqrt({u})", "square": f"({u}^2)", "reciprocal": f"(1/{u})",
+                      "floor": f"floor({u})", "ceil": f"ceil({u})"}
+            if op not in op_map:
+                raise ValueError(f"Unsupported Math Function operator: {op}")
+            expression = op_map[op]
+        elif kind == "Relational Operator":
+            op_s = "~=" if p["operator"] == "!=" else p["operator"]
+            expression = f"double({u} {op_s} {raw[1]})"
+        elif kind == "Logical Operator":
+            op = p["operator"].upper()
+            bexpr = [f"({v}~=0)" for v in raw]
+            if op == "NOT":
+                expression = f"double(~{bexpr[0]})"
+            elif op == "AND":
+                expression = "double(" + " && ".join(bexpr) + ")"
+            elif op == "OR":
+                expression = "double(" + " || ".join(bexpr) + ")"
+            elif op == "NAND":
+                expression = "double(~(" + " && ".join(bexpr) + "))"
+            elif op == "NOR":
+                expression = "double(~(" + " || ".join(bexpr) + "))"
+            elif op == "XOR":
+                acc = bexpr[0]
+                for item in bexpr[1:]:
+                    acc = f"xor({acc},{item})"
+                expression = f"double({acc})"
+            else:
+                raise ValueError(f"Unsupported Logical Operator: {op}")
+        elif kind == "1-D Lookup Table":
+            bp = _matrix_literal(p["breakpoints"])
+            td = _matrix_literal(p["table_data"])
+            expression = f"interp1({bp},{td},min(max({u},{_number(p['breakpoints'][0])}),{_number(p['breakpoints'][-1])}),'linear')"
+        elif kind == "Manual Switch":
+            expression = u if int(p["position"]) == 1 else raw[1]
         elif kind in discrete_tf:
             A, B, C, D = ss[b]
             first, last = dstate.get(b, (0, -1))
@@ -416,8 +526,10 @@ def _generate(document, specs, standalone=False):
                 expression += f"+{_matrix(D) if isinstance(D, np.ndarray) else _number(D)}*{u}"
         elif kind == "Mux":
             expression = "[" + ";".join(raw) + "]"
-        elif kind in ("Demux", "Scope", "To CSV"):
+        elif kind in ("Demux", "Scope", "To CSV", "Display", "Terminator"):
             expression = raw[0]
+        elif kind == "XY Graph":
+            expression = f"[{raw[0]};{raw[1]}]"
         else:
             raise ValueError(f"Unsupported Octave block: {kind}")
         if expression is not None:
@@ -455,6 +567,8 @@ def _generate(document, specs, standalone=False):
         u = source(sources[b][0])
         if kind == "Integrator":
             derivative = u
+        elif kind == "Derivative":
+            derivative = f"({u}-{state(b)})/{_number(p['tau'])}"
         elif kind == "PID Controller":
             derivative = f"[{u};{_number(p['N'])}*({u}-x({sl.start + 2}))]"
         else:
@@ -515,6 +629,13 @@ def _generate(document, specs, standalone=False):
         lines.append(f"if tn == {_number(event)}, t_end={_number(math.nextafter(event,0))}; endif")
     if solver == "sdirk4":
         lines.append("x=ol_sdirk4(t,x,z,hits,k1,h,t_end); ol_finite(x); endif")
+    elif solver == "ode45":
+        lines.append("x=ol_ode45(t,x,z,hits,k1,tn,t_end); ol_finite(x); endif")
+    elif solver == "ode1":
+        lines.append("x=x+h*k1; ol_finite(x); endif")
+    elif solver == "ode2":
+        lines += ["k2=ol_evaluate(t_end,x+h*k1,z,false,hits);",
+                  "x=x+0.5*h*(k1+k2); ol_finite(x); endif"]
     else:
         lines += ["k2=ol_evaluate(t+h/2,x+h*k1/2,z,false,hits);",
                   "k3=ol_evaluate(t+h/2,x+h*k2/2,z,false,hits);",
