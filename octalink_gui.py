@@ -13,6 +13,7 @@ import numpy as np
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGraphicsView, QGraphicsScene, QGraphicsItem, QGraphicsPathItem,
+    QGraphicsTextItem, QInputDialog,
     QListWidget, QListWidgetItem, QToolBar, QLabel, QLineEdit,
     QDialog, QFormLayout, QDialogButtonBox, QDockWidget, QMessageBox,
     QPushButton, QStatusBar, QFileDialog
@@ -666,6 +667,151 @@ BLOCK_SPECS = {
         "params": {},
         "color": "#ECEFF1",
         "symbol": "Term"
+    },
+    # ---- Extended Simulink Pro Library (+16 Blocks -> 68 Total) ----
+    "Compare To Constant": {
+        "category": "Logic & Bit Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"operator": "<=", "const": "3.0"},
+        "color": "#EDE7F6",
+        "symbol": "<= C"
+    },
+    "Compare To Zero": {
+        "category": "Logic & Bit Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"operator": "<="},
+        "color": "#EDE7F6",
+        "symbol": "<= 0"
+    },
+    "Saturation Dynamic": {
+        "category": "Discontinuities",
+        "inputs": 3,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {},
+        "color": "#FCE8E6",
+        "symbol": "SatDyn"
+    },
+    "Quantizer": {
+        "category": "Discontinuities",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"interval": "0.5"},
+        "color": "#FCE8E6",
+        "symbol": "Quant"
+    },
+    "Coulomb & Viscous Friction": {
+        "category": "Discontinuities",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"gain": "1.0", "offset": "0.5"},
+        "color": "#FCE8E6",
+        "symbol": "Fric"
+    },
+    "Wrap To Zero": {
+        "category": "Discontinuities",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"threshold": "1.0"},
+        "color": "#FCE8E6",
+        "symbol": "Wrap0"
+    },
+    "Memory": {
+        "category": "Discrete",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"initial_condition": "0.0"},
+        "color": "#E3F2FD",
+        "symbol": "Mem"
+    },
+    "Integer Delay": {
+        "category": "Discrete",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"delay_length": "2", "initial_condition": "0.0", "sample_time": "0.1"},
+        "color": "#E3F2FD",
+        "symbol": "z^-N"
+    },
+    "Band-Limited White Noise": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"noise_power": "0.1", "sample_time": "0.1", "seed": "23341"},
+        "color": "#E8F4F8",
+        "symbol": "Noise"
+    },
+    "Repeating Sequence": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"time_values": "[0, 1, 2]", "output_values": "[0, 2, 0]"},
+        "color": "#E8F4F8",
+        "symbol": "RepSeq"
+    },
+    "Counter Limited": {
+        "category": "Sources",
+        "inputs": 0,
+        "outputs": 1,
+        "direct_feedthrough": False,
+        "params": {"upper_limit": "7", "sample_time": "0.1"},
+        "color": "#E8F4F8",
+        "symbol": "CntLim"
+    },
+    "Detect Change": {
+        "category": "Logic & Bit Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"initial_condition": "0.0", "sample_time": "0.1"},
+        "color": "#EDE7F6",
+        "symbol": "u~=z-1"
+    },
+    "Detect Increase": {
+        "category": "Logic & Bit Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"initial_condition": "0.0", "sample_time": "0.1"},
+        "color": "#EDE7F6",
+        "symbol": "u>z-1"
+    },
+    "Detect Decrease": {
+        "category": "Logic & Bit Operations",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {"initial_condition": "0.0", "sample_time": "0.1"},
+        "color": "#EDE7F6",
+        "symbol": "u<z-1"
+    },
+    "To Workspace": {
+        "category": "Sinks",
+        "inputs": 1,
+        "outputs": 0,
+        "direct_feedthrough": True,
+        "params": {"variable_name": "simout"},
+        "color": "#E8EAF6",
+        "symbol": "simout"
+    },
+    "Assertion": {
+        "category": "Sinks",
+        "inputs": 1,
+        "outputs": 0,
+        "direct_feedthrough": True,
+        "params": {"enabled": "1"},
+        "color": "#FFEBEE",
+        "symbol": "Assert"
     }
 }
 
@@ -750,10 +896,11 @@ class PortItem(QGraphicsItem):
 
 
 class WireItem(QGraphicsPathItem):
-    def __init__(self, start_port, end_port=None):
+    def __init__(self, start_port, end_port=None, label=""):
         super().__init__()
         self.start_port = start_port
         self.end_port = end_port
+        self.label = str(label or "")
         self.temp_end_pos = start_port.scene_pos()
         self.setZValue(-1)
         self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
@@ -779,9 +926,24 @@ class WireItem(QGraphicsPathItem):
     def paint(self, painter, option, widget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         is_sel = self.isSelected()
-        pen = QPen(QColor("#007ACC") if is_sel else QColor("#1E1E1E"), 2.5 if is_sel else 1.8)
+        dark = bool(getattr(self.scene(), "dark_mode", False))
+        base_col = QColor("#C8D6E5") if dark else QColor("#1E1E1E")
+        pen = QPen(QColor("#00A3E0") if is_sel else base_col, 2.5 if is_sel else 1.8)
         painter.setPen(pen)
-        painter.drawPath(self.path())
+        path = self.path()
+        painter.drawPath(path)
+        if self.label and path.length() > 10:
+            mid = path.pointAtPercent(0.5)
+            painter.setFont(QFont("Segoe UI", 8, QFont.Weight.DemiBold))
+            fm = painter.fontMetrics()
+            tw = fm.horizontalAdvance(self.label) + 8
+            th = fm.height() + 2
+            box = QRectF(mid.x() - tw / 2, mid.y() - th - 3, tw, th)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(30, 36, 44, 210) if dark else QColor(255, 255, 255, 220))
+            painter.drawRoundedRect(box, 2, 2)
+            painter.setPen(QColor("#7FDBFF") if dark else QColor("#005A8C"))
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, self.label)
 
 
 class BlockItem(QGraphicsItem):
@@ -1363,15 +1525,68 @@ class BlockItem(QGraphicsItem):
             painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"Delay\n{self.params.get('time_delay', '0.5')}s")
 
+        elif self.block_type == "Compare To Constant":
+            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{self.params.get('operator', '<=')} {self.params.get('const', '3.0')}")
+
+        elif self.block_type == "Compare To Zero":
+            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{self.params.get('operator', '<=')} 0")
+
+        elif self.block_type == "Integer Delay":
+            painter.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"z^-{self.params.get('delay_length', '2')}")
+
+        elif self.block_type == "Quantizer":
+            painter.setPen(QPen(QColor("#C62828"), 2.0))
+            qp = QPainterPath(QPointF(16, self.height - 14))
+            for step_i in range(4):
+                x0 = 16 + step_i * 14
+                y0 = self.height - 14 - step_i * 8
+                qp.lineTo(QPointF(x0 + 14, y0))
+                qp.lineTo(QPointF(x0 + 14, y0 - 8))
+            painter.drawPath(qp)
+
+        elif self.block_type == "To Workspace":
+            painter.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(self.params.get("variable_name", "simout")))
+
+        elif self.block_type == "Assertion":
+            painter.setPen(QPen(QColor("#C62828"), 2.2))
+            painter.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "!")
+
         else:
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.spec["symbol"])
 
+        dark = bool(getattr(self.scene(), "dark_mode", False))
         painter.setFont(QFont("Segoe UI", 8))
-        painter.setPen(QColor("#333333"))
+        painter.setPen(QColor("#D7E2EC") if dark else QColor("#333333"))
         label_rect = self.name_label_rect()
         painter.drawText(label_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, self.name)
 
+        # Live Simulink Port Value Label badge (when enabled on scene)
+        pval = getattr(self, "port_value_text", None)
+        if pval and getattr(self.scene(), "show_port_values", False) and self.out_ports:
+            painter.setFont(QFont("Consolas", 7, QFont.Weight.Bold))
+            fm = painter.fontMetrics()
+            bw = fm.horizontalAdvance(pval) + 8
+            bh = fm.height() + 2
+            bx = -bw - 4 if self.flipped else self.width + 4
+            by = self.height / 2 + 6
+            badge = QRectF(bx, by, bw, bh)
+            painter.setPen(QPen(QColor("#0076A8"), 1.0))
+            painter.setBrush(QColor("#FFFDE7") if not dark else QColor("#1F2F3D"))
+            painter.drawRoundedRect(badge, 3, 3)
+            painter.setPen(QColor("#0B2545") if not dark else QColor("#7FDBFF"))
+            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, pval)
+
     def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
+            scene = self.scene()
+            if scene and getattr(scene, "snap_to_grid", False):
+                g = 20.0
+                return QPointF(round(value.x() / g) * g, round(value.y() / g) * g)
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
             # Every block is a routing obstacle, even for signals it does not
             # drive. Moving it must refresh those routes as well as its ports.
@@ -1639,17 +1854,40 @@ class SimCanvasScene(QGraphicsScene):
         self.active_wire = None
         self.blocks = []
         self.wires = []
+        self.annotations = []
+        self.dark_mode = False
+        self.show_grid = True
+        self.snap_to_grid = False
+        self.show_port_values = False
 
     def drawBackground(self, painter, rect):
-        painter.fillRect(rect, QColor("#FFFFFF"))
+        bg = QColor("#181C22") if self.dark_mode else QColor("#FFFFFF")
+        painter.fillRect(rect, bg)
+        if not self.show_grid:
+            return
         grid_size = 20
         left = int(rect.left()) - (int(rect.left()) % grid_size)
         top = int(rect.top()) - (int(rect.top()) % grid_size)
-        pen = QPen(QColor("#E6E6E6"), 1.0)
+        dot_color = QColor("#2D3540") if self.dark_mode else QColor("#DFE4EA")
+        pen = QPen(dot_color, 1.4)
         painter.setPen(pen)
         for x in range(left, int(rect.right()), grid_size):
             for y in range(top, int(rect.bottom()), grid_size):
                 painter.drawPoint(x, y)
+
+    def add_annotation(self, text="Model Note", x=120.0, y=40.0):
+        item = QGraphicsTextItem(str(text))
+        item.setPos(float(x), float(y))
+        item.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
+        item.setDefaultTextColor(QColor("#D7E2EC") if self.dark_mode else QColor("#1F2933"))
+        item.setFlags(
+            QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+            | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+        )
+        item.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
+        self.addItem(item)
+        self.annotations.append(item)
+        return item
 
     def add_sim_block(self, block_type, x, y, block_id=None, name=None, params=None, flipped=False):
         blk = BlockItem(
@@ -1719,6 +1957,20 @@ class SimCanvasScene(QGraphicsScene):
             item = self.itemAt(event.scenePos(), self.views()[0].transform())
             if isinstance(item, PortItem):
                 item = item.parent_block
+            if isinstance(item, WireItem):
+                current_lbl = getattr(item, "label", "")
+                text, ok = QInputDialog.getText(
+                    self.parent_window,
+                    "Signal Properties",
+                    "Signal name (shown on wire and in Scope/SDI legends):",
+                    text=current_lbl,
+                )
+                if ok:
+                    if self.parent_window and hasattr(self.parent_window, "push_undo_snapshot"):
+                        self.parent_window.push_undo_snapshot()
+                    item.label = text.strip()
+                    item.update()
+                return
             if isinstance(item, BlockItem):
                 if item.block_type == "Subsystem":
                     self.parent_window.open_subsystem_scene(item.sub_scene)
@@ -1746,6 +1998,10 @@ class SimCanvasScene(QGraphicsScene):
             for item in list(self.selectedItems()):
                 if isinstance(item, WireItem):
                     self.remove_wire(item)
+                elif isinstance(item, QGraphicsTextItem):
+                    if item in self.annotations:
+                        self.annotations.remove(item)
+                    self.removeItem(item)
                 elif isinstance(item, BlockItem):
                     for port in item.in_ports + item.out_ports:
                         for w in list(port.wires):
@@ -1955,6 +2211,9 @@ class SimulationEngine:
             # hidden inside it -- two motor subsystems must not both read "Speed".
             if len(in_port.wires) != 1:
                 return None
+            wire_label = str(getattr(in_port.wires[0], "label", "") or "").strip()
+            if wire_label:
+                return wire_label
             src_port = in_port.wires[0].start_port
             src_blk = src_port.parent_block
             if src_blk.block_type == "Subsystem" and len(src_blk.out_ports) > 1:
@@ -1991,11 +2250,12 @@ class SimulationEngine:
             for k, v in b.params.items():
                 try:
                     if k in ("signs", "ops", "operator", "expression", "title", "filename",
-                             "multiplication", "function", "tag", "format"):
+                             "multiplication", "function", "tag", "format", "variable_name"):
                         p[k] = str(v).strip()
                     elif b.block_type == "Stateflow Chart" and k in ("initial_state", "states", "transitions"):
                         p[k] = str(v).strip()
-                    elif k in ("numerator", "denominator", "x0", "zeros", "poles", "breakpoints", "table_data"):
+                    elif k in ("numerator", "denominator", "x0", "zeros", "poles",
+                               "breakpoints", "table_data", "time_values", "output_values"):
                         p[k] = self.eval_vector(v)
                     elif k in ("A", "B", "C", "D") or (k == "gain" and b.block_type == "Gain"):
                         p[k] = self.eval_matrix(v)
@@ -2005,9 +2265,19 @@ class SimulationEngine:
                     raise ValueError(f"{b.name}: invalid {k}: {exc}") from exc
             discrete = ("Unit Delay", "Zero-Order Hold", "Discrete Transfer Fcn",
                         "Discrete Zero-Pole", "Stateflow Chart",
-                        "Discrete-Time Integrator", "Uniform Random")
+                        "Discrete-Time Integrator", "Uniform Random",
+                        "Integer Delay", "Band-Limited White Noise", "Counter Limited",
+                        "Detect Change", "Detect Increase", "Detect Decrease")
             if b.block_type in discrete and p["sample_time"] <= 0:
                 raise ValueError(f"{b.name}: sample_time must be positive.")
+            if b.block_type == "Quantizer" and p["interval"] <= 0:
+                raise ValueError(f"{b.name}: Quantizer interval must be positive.")
+            if b.block_type == "Integer Delay" and int(p["delay_length"]) < 1:
+                raise ValueError(f"{b.name}: Integer Delay delay_length must be >= 1.")
+            if b.block_type == "Repeating Sequence":
+                tv, ov = p["time_values"], p["output_values"]
+                if len(tv) < 2 or len(tv) != len(ov) or tv[-1] <= tv[0]:
+                    raise ValueError(f"{b.name}: Repeating Sequence requires matching time_values/output_values of length >= 2.")
             if b.block_type == "Dead Zone" and p["start"] > p["end"]:
                 raise ValueError(f"{b.name}: Dead Zone start must not exceed end.")
             if b.block_type == "Rate Limiter" and p["falling_slew_rate"] > p["rising_slew_rate"]:
@@ -2177,7 +2447,7 @@ class SimulationEngine:
             self.name = ", ".join(b.name for b in cuts)
 
     # Never loop variables: their outputs are vectors by construction.
-    UNCUTTABLE = ("Mux", "Demux", "Scope", "To CSV", "Display", "XY Graph", "Terminator")
+    UNCUTTABLE = ("Mux", "Demux", "Scope", "To CSV", "Display", "XY Graph", "Terminator", "To Workspace", "Assertion")
 
     def order_direct(self, blocks, source_map, has_direct_ft):
         """Evaluation order of direct-feedthrough blocks, plus algebraic loops.
@@ -2259,10 +2529,12 @@ class SimulationEngine:
             order.extend(u.members if isinstance(u, self.AlgebraicLoop) else [u])
         return order, loops
 
-    VECTOR_INPUT_BLOCKS = ("Mux", "Demux", "Scope", "To CSV", "Display", "Terminator", "Octave Function", "Gain")
+    VECTOR_INPUT_BLOCKS = ("Mux", "Demux", "Scope", "To CSV", "Display", "Terminator", "To Workspace", "Octave Function", "Gain")
     DISCRETE_BLOCKS = ("Unit Delay", "Zero-Order Hold", "Discrete Transfer Fcn",
                        "Discrete Zero-Pole", "Stateflow Chart",
-                       "Discrete-Time Integrator", "Uniform Random")
+                       "Discrete-Time Integrator", "Uniform Random",
+                       "Integer Delay", "Band-Limited White Noise", "Counter Limited",
+                       "Detect Change", "Detect Increase", "Detect Decrease")
 
     def _infer_widths(self, blocks, source_map, parsed, ss_models, has_direct_ft, sorted_direct, loops=()):
         """Static output widths; Demux records its channel count (1 per port).
@@ -2291,7 +2563,7 @@ class SimulationEngine:
                 return sum(inputs)
             if kind == "Demux":
                 return int(p["outputs"])
-            if kind in ("Scope", "To CSV", "Display", "Terminator"):
+            if kind in ("Scope", "To CSV", "Display", "Terminator", "To Workspace"):
                 return inputs[0]
             if kind == "XY Graph":
                 return 2
@@ -2438,7 +2710,8 @@ class SimulationEngine:
     def _build_evaluator(self, blocks, source_map, parsed, state_slices, ss_models,
                          has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=0.01,
                          Z_dtf=None, Z_chart=None, algebraic_loops=(),
-                         Z_dint=None, Z_rand=None, Z_ratelim=None, Z_backlash=None, Z_tdelay=None):
+                         Z_dint=None, Z_rand=None, Z_ratelim=None, Z_backlash=None, Z_tdelay=None,
+                         Z_mem=None, Z_idelay=None, Z_wn=None, Z_cnt=None, Z_detect=None):
         Z_dtf = {} if Z_dtf is None else Z_dtf
         Z_chart = {} if Z_chart is None else Z_chart
         Z_dint = {} if Z_dint is None else Z_dint
@@ -2446,6 +2719,11 @@ class SimulationEngine:
         Z_ratelim = {} if Z_ratelim is None else Z_ratelim
         Z_backlash = {} if Z_backlash is None else Z_backlash
         Z_tdelay = {} if Z_tdelay is None else Z_tdelay
+        Z_mem = {} if Z_mem is None else Z_mem
+        Z_idelay = {} if Z_idelay is None else Z_idelay
+        Z_wn = {} if Z_wn is None else Z_wn
+        Z_cnt = {} if Z_cnt is None else Z_cnt
+        Z_detect = {} if Z_detect is None else Z_detect
         discrete_tf = ("Discrete Transfer Fcn", "Discrete Zero-Pole")
 
         def hit_now(b, update_discrete, step_idx, sample_hits):
@@ -2577,8 +2855,12 @@ class SimulationEngine:
                 if len(in_vec) != num_out:
                     raise ValueError(f"{b.name}: Demux expects {num_out} channels, received {len(in_vec)}.")
                 return in_vec
-            elif b.block_type in ("Scope", "To CSV", "Display", "Terminator"):
+            elif b.block_type in ("Scope", "To CSV", "Display", "Terminator", "To Workspace"):
                 return self._as_vector(raw_inputs[0]) if raw_inputs else [0.0]
+            elif b.block_type == "Assertion":
+                if update_discrete and p["enabled"] != 0.0 and u0 == 0.0:
+                    raise ValueError(f"{b.name}: Assertion failed (input == 0) at t={t:g}.")
+                return u0
             elif b.block_type == "XY Graph":
                 x_v = self._as_scalar(raw_inputs[0]) if len(raw_inputs) > 0 else 0.0
                 y_v = self._as_scalar(raw_inputs[1]) if len(raw_inputs) > 1 else 0.0
@@ -2683,6 +2965,45 @@ class SimulationEngine:
                 pos = int(p["position"])
                 u1 = self._as_scalar(raw_inputs[1]) if len(raw_inputs) > 1 else 0.0
                 return u0 if pos == 1 else u1
+            elif b.block_type in ("Compare To Constant", "Compare To Zero"):
+                cval = p["const"] if b.block_type == "Compare To Constant" else 0.0
+                op = p["operator"]
+                ops_map = {
+                    "==": u0 == cval, "~=": u0 != cval, "!=": u0 != cval,
+                    "<": u0 < cval, "<=": u0 <= cval, ">": u0 > cval, ">=": u0 >= cval,
+                }
+                if op not in ops_map:
+                    raise ValueError(f"{b.name}: unsupported operator '{op}'.")
+                return 1.0 if ops_map[op] else 0.0
+            elif b.block_type == "Saturation Dynamic":
+                up = self._as_scalar(raw_inputs[0])
+                u_sig = self._as_scalar(raw_inputs[1])
+                lo = self._as_scalar(raw_inputs[2])
+                return min(max(u_sig, lo), up)
+            elif b.block_type == "Quantizer":
+                q = p["interval"]
+                return q * math.floor(u0 / q + 0.5)
+            elif b.block_type == "Coulomb & Viscous Friction":
+                if u0 > 0.0:
+                    return p["gain"] * u0 + p["offset"]
+                if u0 < 0.0:
+                    return p["gain"] * u0 - p["offset"]
+                return 0.0
+            elif b.block_type == "Wrap To Zero":
+                return 0.0 if u0 > p["threshold"] else u0
+            elif b.block_type in ("Detect Change", "Detect Increase", "Detect Decrease"):
+                st = Z_detect[b]
+                prev = st["prev"]
+                if b.block_type == "Detect Change":
+                    out_d = 1.0 if u0 != prev else 0.0
+                elif b.block_type == "Detect Increase":
+                    out_d = 1.0 if u0 > prev else 0.0
+                else:
+                    out_d = 1.0 if u0 < prev else 0.0
+                if hit_now(b, update_discrete, step_idx, sample_hits):
+                    st["prev"] = u0
+                    st["y"] = out_d
+                return st["y"] if not hit_now(b, update_discrete, step_idx, sample_hits) else out_d
 
         from octalink_engine_support import solve_algebraic_loop
         loop_of = {b: loop for loop in algebraic_loops for b in loop.members}
@@ -2754,6 +3075,32 @@ class SimulationEngine:
                             u01 = st["state"] / 4294967296.0
                             st["y"] = p["minimum"] + (p["maximum"] - p["minimum"]) * u01
                         out_signals[b] = Z_rand[b]["y"]
+                    elif b.block_type == "Band-Limited White Noise":
+                        if hit_now(b, update_discrete, step_idx, sample_hits):
+                            st = Z_wn[b]
+                            st["state"] = (1664525 * st["state"] + 1013904223) & 0xFFFFFFFF
+                            u1 = max(1e-12, (st["state"] + 0.5) / 4294967296.0)
+                            st["state"] = (1664525 * st["state"] + 1013904223) & 0xFFFFFFFF
+                            u2 = (st["state"] + 0.5) / 4294967296.0
+                            z0 = math.sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi * u2)
+                            st["y"] = z0 * math.sqrt(max(0.0, p["noise_power"]) / p["sample_time"])
+                        out_signals[b] = Z_wn[b]["y"]
+                    elif b.block_type == "Repeating Sequence":
+                        tv, ov = p["time_values"], p["output_values"]
+                        period = tv[-1] - tv[0]
+                        t_mod = tv[0] + ((t - tv[0]) % period) if period > 0 else tv[0]
+                        out_signals[b] = float(np.interp(t_mod, tv, ov))
+                    elif b.block_type == "Counter Limited":
+                        if hit_now(b, update_discrete, step_idx, sample_hits):
+                            st = Z_cnt[b]
+                            out_c = st["val"]
+                            st["val"] = 0 if out_c >= int(p["upper_limit"]) else out_c + 1
+                            st["y"] = float(out_c)
+                        out_signals[b] = Z_cnt[b]["y"]
+                    elif b.block_type == "Memory":
+                        out_signals[b] = float(Z_mem[b])
+                    elif b.block_type == "Integer Delay":
+                        out_signals[b] = float(Z_idelay[b][0])
                     elif b.block_type == "Discrete-Time Integrator":
                         out_signals[b] = float(Z_dint[b])
                     elif b.block_type == "Transport Delay":
@@ -2846,7 +3193,7 @@ class SimulationEngine:
         monotone values in [0, 1]. Run against a detached model in GUI workers.
         Scope results and CSV sinks are published only on successful completion.
         """
-        from octalink_engine_support import SOLVERS, SimulationCancelled, ode45_interval, sdirk4_step
+        from octalink_engine_support import SOLVERS, SimulationCancelled, ode23_interval, ode45_interval, sdirk4_step
         if solver not in SOLVERS:
             raise ValueError(f"Solver must be one of: {', '.join(SOLVERS)}.")
         t_stop, dt = float(t_stop), float(dt)
@@ -2866,7 +3213,7 @@ class SimulationEngine:
         (blocks, source_map, parsed, state_slices,
          ss_models, has_direct_ft, sorted_direct, total_states) = self.compile_graph(root_scene)
 
-        sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV", "Display", "XY Graph")]
+        sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV", "Display", "XY Graph", "To Workspace")]
         logged = {b: ([], []) for b in sinks}
         labels = {b: self._resolve_scope_labels(b, source_map) for b in sinks}
         sample_periods = {b: parsed[b]["sample_time"] for b in blocks
@@ -2917,6 +3264,15 @@ class SimulationEngine:
         Z_ratelim = {b: {"t": None, "y": 0.0} for b in blocks if b.block_type == "Rate Limiter"}
         Z_backlash = {b: parsed[b]["initial_output"] for b in blocks if b.block_type == "Backlash"}
         Z_tdelay = {b: [] for b in blocks if b.block_type == "Transport Delay"}
+        Z_mem = {b: parsed[b]["initial_condition"] for b in blocks if b.block_type == "Memory"}
+        Z_idelay = {b: deque([parsed[b]["initial_condition"]] * max(1, int(parsed[b]["delay_length"])))
+                    for b in blocks if b.block_type == "Integer Delay"}
+        pending_idelay = {}
+        Z_wn = {b: {"state": int(parsed[b]["seed"]) & 0xFFFFFFFF, "y": 0.0}
+                for b in blocks if b.block_type == "Band-Limited White Noise"}
+        Z_cnt = {b: {"val": 0, "y": 0.0} for b in blocks if b.block_type == "Counter Limited"}
+        Z_detect = {b: {"prev": parsed[b]["initial_condition"], "y": 0.0}
+                    for b in blocks if b.block_type in ("Detect Change", "Detect Increase", "Detect Decrease")}
         for b in blocks:
             if b.block_type == "Stateflow Chart":
                 p = parsed[b]
@@ -2929,7 +3285,8 @@ class SimulationEngine:
             blocks, source_map, parsed, state_slices, ss_models,
             has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=dt,
             Z_dtf=Z_dtf, Z_chart=Z_chart, algebraic_loops=self.algebraic_loops,
-            Z_dint=Z_dint, Z_rand=Z_rand, Z_ratelim=Z_ratelim, Z_backlash=Z_backlash, Z_tdelay=Z_tdelay
+            Z_dint=Z_dint, Z_rand=Z_rand, Z_ratelim=Z_ratelim, Z_backlash=Z_backlash, Z_tdelay=Z_tdelay,
+            Z_mem=Z_mem, Z_idelay=Z_idelay, Z_wn=Z_wn, Z_cnt=Z_cnt, Z_detect=Z_detect
         )
 
         next_sample = {b: 0 for b in sample_periods}
@@ -2950,7 +3307,12 @@ class SimulationEngine:
                     Z_delay[b] = pending_delay[b]
                 if b in pending_dint:
                     Z_dint[b] = pending_dint[b]
+                if b in pending_idelay:
+                    Z_idelay[b].popleft()
+                    Z_idelay[b].append(pending_idelay[b])
             signals, k1 = evaluate_network(t, X, update_discrete=True, step_idx=step, sample_hits=hits)
+            for b in Z_mem:
+                Z_mem[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
             for b, hist in Z_tdelay.items():
                 u_td = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
                 hist.append((t, u_td))
@@ -2960,6 +3322,8 @@ class SimulationEngine:
             for b in hits:
                 if b in Z_delay:
                     pending_delay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                elif b in Z_idelay:
+                    pending_idelay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
                 elif b in Z_dint:
                     u_di = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
                     pending_dint[b] = Z_dint[b] + parsed[b]["gain"] * parsed[b]["sample_time"] * u_di
@@ -2982,6 +3346,8 @@ class SimulationEngine:
                     X = sdirk4_step(lambda time, state: evaluate_network(time, state)[1], t, X, k1, h, t_end)
                 elif solver == "ode45":
                     X = ode45_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
+                elif solver == "ode23":
+                    X = ode23_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
                 elif solver == "ode1":
                     X = X + h * k1
                 elif solver == "ode2":
@@ -2998,6 +3364,12 @@ class SimulationEngine:
                 progress_callback((step + 1) / len(schedule))
 
         check_cancelled()
+        self.last_port_values = {}
+        for b, val in signals.items():
+            if isinstance(val, (list, tuple)):
+                self.last_port_values[b.block_id] = f"[{', '.join(f'{float(x):.3g}' for x in val[:3])}]"
+            else:
+                self.last_port_values[b.block_id] = f"{float(val):.4g}"
         for b in sinks:
             b.scope_t, b.scope_y = logged[b]
             b.scope_labels = labels[b]
@@ -4166,7 +4538,13 @@ class OctaLinkMainWindow(QMainWindow):
             src = id_map.get(wdata["from_block"])
             dst = id_map.get(wdata["to_block"])
             if src and dst:
-                scene.connect_ports(src.out_ports[wdata["from_port"]], dst.in_ports[wdata["to_port"]])
+                wire = scene.connect_ports(src.out_ports[wdata["from_port"]], dst.in_ports[wdata["to_port"]])
+                if wdata.get("label"):
+                    wire.label = str(wdata["label"])
+                    wire.update()
+
+        for adata in sdata.get("annotations", []):
+            scene.add_annotation(adata.get("text", "Note"), adata.get("x", 120), adata.get("y", 40))
 
     def _restore_from_dict(self, data: dict):
         self.open_subsystem_scene(self.root_scene)
@@ -4174,7 +4552,11 @@ class OctaLinkMainWindow(QMainWindow):
             self.root_scene.remove_wire(w)
         for b in list(self.root_scene.blocks):
             self.root_scene.removeItem(b)
+        for a in list(getattr(self.root_scene, "annotations", [])):
+            self.root_scene.removeItem(a)
         self.root_scene.blocks.clear()
+        if hasattr(self.root_scene, "annotations"):
+            self.root_scene.annotations.clear()
         BlockItem._id_counter = 1
 
         self.stop_time_edit.setText(str(data.get("stop_time", "10.0")))

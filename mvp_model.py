@@ -101,9 +101,13 @@ def validate_document(data, specs):
 
 
 def read_document(path, specs):
-    if Path(path).stat().st_size > 10_000_000:
+    p = Path(path)
+    if p.stat().st_size > 10_000_000:
         raise ValueError("Model exceeds the 10 MB MVP document limit.")
-    with open(path, encoding="utf-8") as stream:
+    if p.suffix.lower() == ".slx":
+        from slx_import import import_slx_document
+        return validate_document(import_slx_document(p, specs), specs)
+    with open(p, encoding="utf-8") as stream:
         return validate_document(json.load(stream), specs)
 
 
@@ -145,11 +149,26 @@ def document_from_scene(scene, t_stop=10, dt=.01):
             if block.block_type == "Subsystem":
                 entry["sub_scene"] = record(block.sub_scene)
             blocks.append(entry)
-        wires = [{"from_block": w.start_port.parent_block.block_id, "from_port": w.start_port.index,
-                  "to_block": w.end_port.parent_block.block_id, "to_port": w.end_port.index}
-                 for w in current.wires if w.end_port is not None]
-        return {"blocks": blocks, "wires": wires,
-                "connection_style": getattr(current, "connection_style", "orthogonal")}
+        wires = []
+        for w in current.wires:
+            if w.end_port is None:
+                continue
+            wrec = {"from_block": w.start_port.parent_block.block_id, "from_port": w.start_port.index,
+                    "to_block": w.end_port.parent_block.block_id, "to_port": w.end_port.index}
+            lbl = getattr(w, "label", "")
+            if lbl:
+                wrec["label"] = lbl
+            wires.append(wrec)
+        rec_out = {"blocks": blocks, "wires": wires,
+                   "connection_style": getattr(current, "connection_style", "orthogonal")}
+        anns = getattr(current, "annotations", None)
+        if anns:
+            rec_out["annotations"] = [
+                {"text": a.toPlainText(), "x": a.pos().x(), "y": a.pos().y()}
+                if hasattr(a, "toPlainText") else dict(a)
+                for a in anns
+            ]
+        return rec_out
     document = {"version": DOCUMENT_VERSION, "stop_time": str(t_stop), "dt": str(dt), "root": record(scene)}
     if getattr(scene, "variables", None):
         document["variables"] = copy.deepcopy(scene.variables)
@@ -182,7 +201,7 @@ def detached_graph(data, specs):
         for entry in record["wires"]:
             start = lookup[entry["from_block"]].out_ports[entry["from_port"]]
             end = lookup[entry["to_block"]].in_ports[entry["to_port"]]
-            wire = GraphObject(start_port=start, end_port=end)
+            wire = GraphObject(start_port=start, end_port=end, label=entry.get("label", ""))
             start.wires.append(wire)
             end.wires.append(wire)
             scene.wires.append(wire)

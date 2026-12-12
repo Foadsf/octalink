@@ -58,6 +58,46 @@ QProgressBar { border: 1px solid #ccc; background: white; text-align: center; }
 QProgressBar::chunk { background: #0076a8; }
 """
 
+STYLE_DARK = """
+QMainWindow, QDialog { background: #1e2229; color: #e2e8f0; }
+QWidget { font-family: 'Segoe UI'; font-size: 12px; color: #e2e8f0; }
+QMenuBar, QToolBar { background: #181c22; color: #e2e8f0; border-bottom: 1px solid #2d3540; }
+QMenuBar::item:selected, QMenu::item:selected { background: #0076a8; color: #ffffff; }
+QMenu { background: #1e2229; color: #e2e8f0; border: 1px solid #333c48; }
+QToolBar { spacing: 4px; padding: 2px; }
+QTabWidget#SimulinkRibbon { background: #00557c; }
+QTabWidget#SimulinkRibbon::pane { border: 0; border-bottom: 1px solid #2d3540; background: #232830; }
+QTabWidget#SimulinkRibbon > QTabBar { background: #00557c; qproperty-drawBase: 0; }
+QTabWidget#SimulinkRibbon > QTabBar::tab {
+    padding: 6px 18px; background: transparent; color: #cce8f7; font-weight: 600;
+    font-size: 11px; letter-spacing: 0.4px; border: 0; border-top-left-radius: 3px; border-top-right-radius: 3px;
+}
+QTabWidget#SimulinkRibbon > QTabBar::tab:hover { background: rgba(255,255,255,0.14); color: #ffffff; }
+QTabWidget#SimulinkRibbon > QTabBar::tab:selected { background: #232830; color: #4fc3f7; }
+QGroupBox { border: 0; border-right: 1px solid #333c48; margin-top: 0; }
+QToolButton { padding: 4px 8px; border: 1px solid transparent; border-radius: 3px; color: #e2e8f0; }
+QToolButton:hover { background: #2d3b4d; border: 1px solid #0076a8; }
+QToolButton:checked { background: #1a3d56; border: 1px solid #4fc3f7; }
+QToolButton:disabled { color: #64748b; }
+QPushButton { padding: 4px 10px; border: 1px solid #3c4654; background: #282e37; color: #e2e8f0; border-radius: 3px; }
+QPushButton:hover { background: #2d3b4d; border-color: #4fc3f7; }
+QLineEdit, QComboBox { padding: 3px 6px; background: #161a20; color: #e2e8f0; border: 1px solid #3c4654; border-radius: 2px; }
+QLineEdit:focus, QComboBox:focus { border-color: #4fc3f7; }
+QComboBox QAbstractItemView { background: #1e2229; color: #e2e8f0; selection-background-color: #0076a8; }
+QDockWidget { font-weight: 600; color: #e2e8f0; }
+QDockWidget::title { background: #252b34; color: #d7e2ec; padding: 5px 8px; border-bottom: 1px solid #333c48; font-size: 11px; }
+QTreeWidget, QListWidget, QPlainTextEdit, QTableWidget { background: #161a20; color: #e2e8f0; border: 1px solid #2d3540; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: #1e2229; color: #e2e8f0; border: 0; }
+QGraphicsView { background: #181c22; border: 1px solid #2d3540; }
+QHeaderView::section { background: #232830; color: #cbd5e1; border: 1px solid #2d3540; padding: 4px; }
+QTreeWidget::item { padding: 4px 2px; }
+QListWidget::item { padding: 4px 4px; }
+QTreeWidget::item:selected, QListWidget::item:selected { background: #1a4b6e; color: #ffffff; }
+QStatusBar { background: #181c22; color: #cbd5e1; border-top: 1px solid #2d3540; }
+QProgressBar { border: 1px solid #3c4654; background: #161a20; color: #e2e8f0; text-align: center; }
+QProgressBar::chunk { background: #00a3e0; }
+"""
+
 
 class LibraryTree(QTreeWidget):
     def startDrag(self, supported_actions):
@@ -489,7 +529,7 @@ def create_mvp_window(base, module):
             ribbon_host.setMovable(False)
             self.ribbon = QTabWidget()
             self.ribbon.setObjectName("SimulinkRibbon")
-            self.ribbon.setFixedHeight(124)
+            self.ribbon.setFixedHeight(134)
             self.ribbon.setMinimumWidth(620)
             ribbon_host.addWidget(self.ribbon)
             self.addToolBar(ribbon_host)
@@ -545,6 +585,8 @@ def create_mvp_window(base, module):
             timing.addRow("Fixed step", self.dt_edit)
             row.addLayout(timing)
             engines = QVBoxLayout()
+            engines.setContentsMargins(0, 0, 0, 0)
+            engines.setSpacing(2)
             self.backend_combo = QComboBox()
             self.backend_combo.addItem("Local Python", "python")
             self.backend_combo.addItem("GNU Octave", "octave")
@@ -578,12 +620,16 @@ def create_mvp_window(base, module):
             sync_solver_menu()
             engines.addWidget(self.solver_combo)
             self.octave_settings_button = QPushButton("Octave Settings…")
+            self.octave_settings_button.setFixedHeight(24)
             self.octave_settings_button.clicked.connect(self.configure_octave)
             engines.addWidget(self.octave_settings_button)
             row.addLayout(engines)
             row = group(simulation, "Results")
             tool(row, "Open Scopes", self.open_scopes, "cat_Sinks")
             tool(row, "Data Inspector", self.open_data_inspector, "bode")
+            self.port_values_btn = tool(row, "Port Values", self.toggle_port_values)
+            self.port_values_btn.setCheckable(True)
+            self.port_values_btn.setToolTip("Show live numeric port value badges on blocks after simulation.")
             tool(row, "Export CSV", self.export_scope_csv)
             simulation.addStretch()
             modeling = tab("Modeling")
@@ -609,8 +655,15 @@ def create_mvp_window(base, module):
             tool(row, "Auto-Arrange", self.auto_arrange_diagram, "subsystem")
             tool(row, "Align Centers", lambda: self.align_selection(False))
             tool(row, "Align Middles", lambda: self.align_selection(True))
+            tool(row, "Distribute H", self.distribute_selection_h)
             tool(row, "Fit to View", self.fit_diagram)
             tool(row, "100%", lambda: self.view.resetTransform())
+            row = group(formatting, "Canvas & Style")
+            self.snap_grid_btn = tool(row, "Snap Grid", self.toggle_snap_grid)
+            self.snap_grid_btn.setCheckable(True)
+            tool(row, "Add Note", self.add_canvas_annotation)
+            self.dark_theme_btn = tool(row, "Dark Theme", lambda checked: self.set_dark_theme(checked))
+            self.dark_theme_btn.setCheckable(True)
             row = group(formatting, "Connections")
             self.connection_style_button = QToolButton()
             self.connection_style_button.setDefaultAction(self.curved_connections_action)
@@ -1140,7 +1193,12 @@ def create_mvp_window(base, module):
                 self.report_error(f"Could not open model: {exc}")
 
         def on_load_json_clicked(self):
-            path, _ = QFileDialog.getOpenFileName(self, "Open Model", "", "OctaLink models (*.json)")
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Open Model",
+                "",
+                "Simulink & OctaLink Models (*.json *.slx);;OctaLink JSON (*.json);;Simulink SLX (*.slx)",
+            )
             if path:
                 self.open_document(path)
 
@@ -1462,10 +1520,12 @@ def create_mvp_window(base, module):
             for block in blocks:
                 if block.block_id in results:
                     block.scope_t, block.scope_y, block.scope_labels = results[block.block_id]
-                    if block.block_type == "Display" and block.scope_y:
+                    if block.scope_y:
                         last = block.scope_y[-1]
                         val = last[0] if isinstance(last, (list, tuple)) and last else last
-                        block.display_value = f"{float(val):.4g}"
+                        block.port_value_text = f"{float(val):.4g}"
+                        if block.block_type == "Display":
+                            block.display_value = block.port_value_text
                         block.update()
                     if block.scope_t and block.scope_y:
                         import numpy as _np
@@ -1475,6 +1535,8 @@ def create_mvp_window(base, module):
                         for ch in range(ym.shape[1]):
                             lbl = block.scope_labels[ch] if ch < len(block.scope_labels) else f"{block.name}[{ch+1}]"
                             archived_signals.append({"label": f"{block.name}: {lbl}", "t": list(block.scope_t), "y": ym[:, ch].tolist()})
+            if getattr(self.root_scene, "show_port_values", False):
+                self._refresh_port_value_badges()
             count = max((len(value[0]) for value in results.values()), default=0)
             if archived_signals:
                 run_num = len(self.run_archive) + 1
@@ -1558,6 +1620,83 @@ def create_mvp_window(base, module):
                 w.update_path()
             self.fit_diagram()
             self.log(f"Auto-arranged {len(blocks)} block(s) into {len(by_col)} column(s).")
+
+        def _all_scenes(self, scene=None):
+            scene = scene or self.root_scene
+            out = [scene]
+            for b in scene.blocks:
+                if b.block_type == "Subsystem" and b.sub_scene is not None:
+                    out.extend(self._all_scenes(b.sub_scene))
+            return out
+
+        def set_dark_theme(self, dark: bool):
+            self._dark_mode = bool(dark)
+            self.setStyleSheet(STYLE_DARK if self._dark_mode else STYLE)
+            if hasattr(self, "dark_theme_btn"):
+                self.dark_theme_btn.blockSignals(True)
+                self.dark_theme_btn.setChecked(self._dark_mode)
+                self.dark_theme_btn.blockSignals(False)
+            for sc in self._all_scenes():
+                sc.dark_mode = self._dark_mode
+                for a in getattr(sc, "annotations", []):
+                    a.setDefaultTextColor(QColor("#D7E2EC") if self._dark_mode else QColor("#1F2933"))
+                sc.update()
+            self.view.setBackgroundBrush(QColor("#181C22") if self._dark_mode else QColor("#FFFFFF"))
+            self.view.viewport().update()
+
+        def toggle_snap_grid(self, checked: bool):
+            for sc in self._all_scenes():
+                sc.snap_to_grid = bool(checked)
+            self.log(f"Snap-to-grid {'enabled' if checked else 'disabled'}.")
+
+        def toggle_port_values(self, checked: bool):
+            for sc in self._all_scenes():
+                sc.show_port_values = bool(checked)
+                sc.update()
+            if checked:
+                self._refresh_port_value_badges()
+            self.log(f"Port Value Labels {'shown' if checked else 'hidden'}.")
+
+        def _refresh_port_value_badges(self):
+            try:
+                t_stop = float(self.stop_time_edit.text() or "10")
+                dt = float(self.dt_edit.text() or "0.01")
+                solver = self.solver_combo.currentData() or "rk4"
+                eng = module.SimulationEngine()
+                eng.run_simulation(self.root_scene, t_stop, dt, write_csv=False, solver=solver)
+                pv = getattr(eng, "last_port_values", {})
+                for sc in self._all_scenes():
+                    for b in sc.blocks:
+                        if b.block_id in pv:
+                            b.port_value_text = pv[b.block_id]
+                            b.update()
+            except Exception:
+                pass
+
+        def add_canvas_annotation(self):
+            from PyQt6.QtWidgets import QInputDialog
+            text, ok = QInputDialog.getText(self, "Add Canvas Annotation", "Annotation text:", text="Control Loop Note")
+            if ok and text.strip():
+                center = self.view.mapToScene(self.view.viewport().rect().center())
+                self.current_scene.add_annotation(text.strip(), center.x() - 60, center.y() - 120)
+                self.log(f"Added annotation: {text.strip()}")
+
+        def distribute_selection_h(self):
+            blocks = sorted(
+                [b for b in self.current_scene.selectedItems() if isinstance(b, module.BlockItem)],
+                key=lambda b: b.pos().x(),
+            )
+            if len(blocks) < 3:
+                return
+            self.undo_stack.append(json.dumps(self.serialize_model()))
+            self.redo_stack.clear()
+            x0, x1 = blocks[0].pos().x(), blocks[-1].pos().x()
+            step = (x1 - x0) / (len(blocks) - 1)
+            for i, b in enumerate(blocks):
+                b.setPos(x0 + i * step, b.pos().y())
+            for w in self.current_scene.wires:
+                w.update_path()
+            self.log(f"Distributed {len(blocks)} blocks horizontally.")
 
         def simulation_finished(self):
             cancelled = self.worker.cancel_event.is_set()

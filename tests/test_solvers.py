@@ -272,7 +272,7 @@ class SolverTests(unittest.TestCase):
             validate_document(bad, BLOCK_SPECS)
         with self.assertRaisesRegex(ValueError, "Solver must be one of"):
             SimulationEngine().run_simulation(detached_graph(doc, BLOCK_SPECS), 1, .1, solver="bogus_solver")
-        for valid_solver in ("rk4", "ode45", "sdirk4", "ode2", "ode1"):
+        for valid_solver in ("rk4", "ode45", "ode23", "sdirk4", "ode2", "ode1"):
             self.assertEqual(validate_document(dict(doc, solver=valid_solver), BLOCK_SPECS)["solver"], valid_solver)
         with tempfile.TemporaryDirectory(prefix="solver-doc-", dir=ROOT) as directory:
             path = save_document(Path(directory) / "stiff.json", doc, BLOCK_SPECS)

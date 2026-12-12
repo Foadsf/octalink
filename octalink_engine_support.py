@@ -25,10 +25,11 @@ class AlgebraicLoopError(RuntimeError):
 # "rk4" and "sdirk4" are retained as canonical keys for backwards compatibility
 # with existing OctaLink models; Simulink-standard ode1, ode2, and adaptive
 # Dormand-Prince ode45 are also supported.
-SOLVERS = ("rk4", "ode45", "sdirk4", "ode2", "ode1")
+SOLVERS = ("rk4", "ode45", "ode23", "sdirk4", "ode2", "ode1")
 SOLVER_LABELS = {
     "rk4": "ode4 (RK4, fixed-step)",
     "ode45": "ode45 (Dormand-Prince, adaptive)",
+    "ode23": "ode23 (Bogacki-Shampine, adaptive)",
     "sdirk4": "ode14x / SDIRK4 (implicit, stiff)",
     "ode2": "ode2 (Heun / RK2, fixed-step)",
     "ode1": "ode1 (Euler, fixed-step)",
@@ -273,6 +274,57 @@ def ode45_interval(derivative, t_start, x_start, f_start, t_target, t_end_limit,
             h = max(h_min, h * factor)
         else:
             factor = max(0.1, 0.9 * (err ** -0.2))
+            h = max(h_min, h * factor)
+    return x_cur
+
+
+def ode23_interval(derivative, t_start, x_start, f_start, t_target, t_end_limit,
+                   rtol=1e-4, atol=1e-7):
+    """Integrate x' = derivative(t, x) across [t_start, t_target] with adaptive Bogacki-Shampine RK2(3)."""
+    import numpy as np
+    t_cur = float(t_start)
+    x_cur = np.array(x_start, dtype=float)
+    k1 = np.array(f_start, dtype=float)
+    span = float(t_target - t_start)
+    if span <= 0.0:
+        return x_cur
+    h = span
+    h_min = max(1e-12, span * 1e-9)
+    substeps = 0
+
+    def eval_t(t_val):
+        return t_end_limit if t_val >= t_target else t_val
+
+    while t_cur < t_target - 1e-15 * max(1.0, abs(t_target)):
+        substeps += 1
+        if substeps > ODE45_MAX_SUBSTEPS:
+            raise ValueError(f"Adaptive ode23 exceeded {ODE45_MAX_SUBSTEPS} substeps at t={t_cur:g}; "
+                             "system may be stiff — switch to ode14x / SDIRK4.")
+        rem = t_target - t_cur
+        if h > rem:
+            h = rem
+        k2 = derivative(eval_t(t_cur + 0.5 * h), x_cur + (0.5 * h) * k1)
+        k3 = derivative(eval_t(t_cur + 0.75 * h), x_cur + (0.75 * h) * k2)
+        y3 = x_cur + h * ((2.0 / 9.0) * k1 + (1.0 / 3.0) * k2 + (4.0 / 9.0) * k3)
+        k4 = derivative(eval_t(t_cur + h), y3)
+        y2 = x_cur + h * ((7.0 / 24.0) * k1 + (1.0 / 4.0) * k2 + (1.0 / 3.0) * k3 + (1.0 / 8.0) * k4)
+
+        if not (np.all(np.isfinite(y3)) and np.all(np.isfinite(y2))):
+            h *= 0.25
+            if h < h_min:
+                raise ValueError(f"Non-finite ode23 stage at t={t_cur:g}; reduce step size or use SDIRK4.")
+            continue
+
+        scale = atol + rtol * np.maximum(np.abs(x_cur), np.abs(y3))
+        err = float(np.sqrt(np.mean(((y3 - y2) / scale) ** 2)))
+        if err <= 1.0 or h <= h_min:
+            t_cur += h
+            x_cur = y3
+            k1 = k4
+            factor = 4.0 if err == 0.0 else min(4.0, max(0.2, 0.9 * (err ** -(1.0 / 3.0))))
+            h = max(h_min, h * factor)
+        else:
+            factor = max(0.1, 0.9 * (err ** -(1.0 / 3.0)))
             h = max(h_min, h * factor)
     return x_cur
 

@@ -178,9 +178,122 @@ class SimulinkParityTests(unittest.TestCase):
             "signals": [{"label": "Speed", "t": [0.0, 0.5, 1.0], "y": [0.0, 0.5, 1.0]}],
         }], win)
         sdi.close()
+
+        # Verify dark theme, port value labels, annotations, and snap grid
+        win.set_dark_theme(True)
+        self.assertTrue(win.root_scene.dark_mode)
+        win.toggle_port_values(True)
+        self.assertTrue(win.root_scene.show_port_values)
+        win.root_scene.add_annotation("Test Note", 100, 40)
+        self.assertEqual(len(win.root_scene.annotations), 1)
+        win.set_dark_theme(False)
+        self.assertFalse(win.root_scene.dark_mode)
+
         win.saved_document = win.serialize_model()
         win.close()
         app.processEvents()
+
+    def test_pro_blocks_ode23_and_wire_labels(self):
+        self.assertGreaterEqual(len(octalink_gui.BLOCK_SPECS), 68)
+        self.assertIn("ode23", SOLVERS)
+        blocks = [
+            _b(1, "Repeating Sequence", "rep", {"time_values": "[0, 1, 2]", "output_values": "[0, 2, 0]"}),
+            _b(2, "Quantizer", "qnt", {"interval": "0.5"}),
+            _b(3, "Compare To Constant", "cmp", {"operator": ">=", "const": "1.0"}),
+            _b(4, "Coulomb & Viscous Friction", "fric", {"gain": "1.0", "offset": "0.5"}),
+            _b(5, "Wrap To Zero", "wrap", {"threshold": "1.5"}),
+            _b(6, "Integer Delay", "idel", {"delay_length": "2", "initial_condition": "0.0", "sample_time": "0.2"}),
+            _b(7, "Counter Limited", "cnt", {"upper_limit": "3", "sample_time": "0.2"}),
+            _b(8, "Band-Limited White Noise", "wn", {"noise_power": "0.1", "sample_time": "0.2", "seed": "42"}),
+            _b(9, "Memory", "mem", {"initial_condition": "0.0"}),
+            _b(10, "Detect Increase", "dinc", {"initial_condition": "0.0", "sample_time": "0.2"}),
+            _b(11, "Mux", "mux", {"inputs": "5"}),
+            _b(12, "To Workspace", "tws", {"variable_name": "pro_out"}),
+            _b(13, "Constant", "ok_const", {"value": "1.0"}),
+            _b(14, "Assertion", "assert_ok", {"enabled": "1"}),
+        ]
+        wires = [
+            {"from_block": 1, "from_port": 0, "to_block": 2, "to_port": 0, "label": "quant_in"},
+            _w(2, 0, 3, 0),
+            _w(1, 0, 4, 0),
+            _w(1, 0, 5, 0),
+            _w(7, 0, 6, 0),
+            _w(1, 0, 9, 0),
+            _w(7, 0, 10, 0),
+            {"from_block": 2, "from_port": 0, "to_block": 11, "to_port": 0, "label": "quantized_sig"},
+            _w(3, 0, 11, 1),
+            _w(4, 0, 11, 2),
+            _w(6, 0, 11, 3),
+            _w(8, 0, 11, 4),
+            _w(11, 0, 12, 0),
+            _w(13, 0, 14, 0),
+        ]
+        res = simulate_document(_doc(blocks, wires, stop_time="1.0", dt="0.1", solver="ode23"), octalink_gui.BLOCK_SPECS)
+        t_v, y_v, lbls = res[12]
+        self.assertEqual(lbls[0], "quantized_sig")
+        self.assertAlmostEqual(y_v[-1][0], 2.0, places=5)
+        self.assertAlmostEqual(y_v[-1][1], 1.0, places=5)
+        self.assertAlmostEqual(y_v[-1][2], 2.5, places=5)
+
+        # Negative control: Assertion fails when driven by 0
+        bad_blocks = [_b(1, "Constant", "z", {"value": "0"}), _b(2, "Assertion", "a", {"enabled": "1"})]
+        with self.assertRaisesRegex(ValueError, "Assertion failed"):
+            simulate_document(_doc(bad_blocks, [_w(1, 0, 2, 0)], stop_time="0.2", dt="0.1"), octalink_gui.BLOCK_SPECS)
+
+    def test_slx_import_and_simulate(self):
+        import tempfile
+        import zipfile
+        from mvp_model import read_document
+
+        xml = """<?xml version="1.0" encoding="utf-8"?>
+<ModelInformation>
+  <Model>
+    <P Name="StopTime">2.0</P>
+    <P Name="FixedStep">0.05</P>
+    <P Name="Solver">ode23</P>
+    <System>
+      <Block BlockType="Constant" Name="U" SID="1">
+        <P Name="Position">[40, 80, 70, 110]</P>
+        <P Name="Value">3.0</P>
+      </Block>
+      <Block BlockType="Gain" Name="K" SID="2">
+        <P Name="Position">[160, 80, 190, 110]</P>
+        <P Name="Gain">2.0</P>
+      </Block>
+      <Block BlockType="Integrator" Name="Int" SID="3">
+        <P Name="Position">[280, 80, 310, 110]</P>
+        <P Name="InitialCondition">0.0</P>
+      </Block>
+      <Block BlockType="Scope" Name="Out" SID="4">
+        <P Name="Position">[400, 80, 430, 110]</P>
+      </Block>
+      <Line>
+        <P Name="Name">cmd</P>
+        <P Name="Src">1#out:1</P>
+        <P Name="Dst">2#in:1</P>
+      </Line>
+      <Line>
+        <P Name="Src">2#out:1</P>
+        <P Name="Dst">3#in:1</P>
+      </Line>
+      <Line>
+        <P Name="Name">position</P>
+        <P Name="Src">3#out:1</P>
+        <P Name="Dst">4#in:1</P>
+      </Line>
+    </System>
+  </Model>
+</ModelInformation>"""
+        with tempfile.TemporaryDirectory() as td:
+            slx_path = Path(td) / "demo.slx"
+            with zipfile.ZipFile(slx_path, "w") as zf:
+                zf.writestr("simulink/blockdiagram.xml", xml)
+            doc = read_document(slx_path, octalink_gui.BLOCK_SPECS)
+            self.assertEqual(doc["solver"], "ode23")
+            res = simulate_document(doc, octalink_gui.BLOCK_SPECS)
+            sink_id = next(b["id"] for b in doc["root"]["blocks"] if b["type"] == "Scope")
+            self.assertAlmostEqual(res[sink_id][1][-1][0], 12.0, places=4)
+            self.assertEqual(res[sink_id][2][0], "position")
 
 
 if __name__ == "__main__":

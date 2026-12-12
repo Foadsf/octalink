@@ -139,7 +139,7 @@ def _compile(document, specs):
     max_intervals = 250000
     if not math.isfinite(stop / dt) or stop / dt > max_intervals:
         raise ValueError("Simulation exceeds 250000 time intervals; increase dt.")
-    sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV", "Display", "XY Graph")]
+    sinks = [b for b in blocks if b.block_type in ("Scope", "To CSV", "Display", "XY Graph", "To Workspace")]
     periods = {b: parsed[b]["sample_time"] for b in blocks
                if b.block_type in engine.DISCRETE_BLOCKS}
     times = [i * dt for i in range(int(math.floor(stop / dt)) + 1)] + [stop]
@@ -334,6 +334,51 @@ endfunction
 '''
 
 
+def _ode23_helper():
+    from octalink_engine_support import ODE45_MAX_SUBSTEPS
+    return f'''
+function r = ol_clamp_t(tv, t_target, t_lim)
+  if tv >= t_target, r = t_lim; else r = tv; endif
+endfunction
+function x_cur = ol_ode23(t_start,x_start,z,hits,f_start,t_target,t_end_limit)
+  % Adaptive Bogacki-Shampine RK2(3) matching MATLAB/Simulink ode23.
+  t_cur = t_start; x_cur = x_start; k1 = f_start;
+  span = t_target - t_start;
+  if span <= 0, return; endif
+  h = span; h_min = max(1e-12, span*1e-9);
+  sub = 0;
+  while t_cur < t_target - 1e-15*max(1, abs(t_target))
+    sub = sub + 1;
+    if sub > {ODE45_MAX_SUBSTEPS}
+      error('OctaLink: adaptive ode23 exceeded max substeps at t=%g; switch to SDIRK4', t_cur);
+    endif
+    rem = t_target - t_cur;
+    if h > rem, h = rem; endif
+    te = @(tv) ol_clamp_t(tv, t_target, t_end_limit);
+    k2 = ol_evaluate(te(t_cur + 0.5*h), x_cur + 0.5*h*k1, z, false, hits);
+    k3 = ol_evaluate(te(t_cur + 0.75*h), x_cur + 0.75*h*k2, z, false, hits);
+    y3 = x_cur + h*((2/9)*k1 + (1/3)*k2 + (4/9)*k3);
+    k4 = ol_evaluate(te(t_cur + h), y3, z, false, hits);
+    y2 = x_cur + h*((7/24)*k1 + (1/4)*k2 + (1/3)*k3 + (1/8)*k4);
+    if any(~isfinite(y3)) || any(~isfinite(y2))
+      h = h*0.25;
+      if h < h_min, error('OctaLink: non-finite ode23 stage at t=%g', t_cur); endif
+      continue;
+    endif
+    sc = 1e-7 + 1e-4*max(abs(x_cur), abs(y3));
+    err = sqrt(mean(((y3 - y2)./sc).^2));
+    if err <= 1 || h <= h_min
+      t_cur = t_cur + h; x_cur = y3; k1 = k4;
+      if err == 0, fac = 4; else fac = min(4, max(0.2, 0.9*(err^(-1/3)))); endif
+      h = max(h_min, h*fac);
+    else
+      h = max(h_min, h*max(0.1, 0.9*(err^(-1/3))));
+    endif
+  endwhile
+endfunction
+'''
+
+
 def _generate(document, specs, standalone=False):
     from octalink_engine_support import SOLVERS
     solver = document.get("solver", "rk4")
@@ -394,6 +439,8 @@ def _generate(document, specs, standalone=False):
         lines.append(_sdirk4_helper())
     elif solver == "ode45":
         lines.append(_ode45_helper())
+    elif solver == "ode23":
+        lines.append(_ode23_helper())
     evaluate_lines = ["function [dx,z,out] = ol_evaluate(t,x,z,update,hits)",
                       "%CONSTANTS%",
                       f"dx = zeros({nstates},1);"]
@@ -474,6 +521,30 @@ def _generate(document, specs, standalone=False):
             expression = f"interp1({bp},{td},min(max({u},{_number(p['breakpoints'][0])}),{_number(p['breakpoints'][-1])}),'linear')"
         elif kind == "Manual Switch":
             expression = u if int(p["position"]) == 1 else raw[1]
+        elif kind in ("Compare To Constant", "Compare To Zero"):
+            op_s = "~=" if p["operator"] == "!=" else p["operator"]
+            cval = num("const") if kind == "Compare To Constant" else "0"
+            expression = f"double({u} {op_s} ({cval}))"
+        elif kind == "Saturation Dynamic":
+            expression = f"min(max({raw[1]},{raw[2]}),{raw[0]})"
+        elif kind == "Quantizer":
+            q = num("interval")
+            expression = f"({q})*floor({u}/({q})+0.5)"
+        elif kind == "Coulomb & Viscous Friction":
+            lines.append(f"if {u}>0, {target}=({num('gain')})*{u}+({num('offset')}); elseif {u}<0, {target}=({num('gain')})*{u}-({num('offset')}); else {target}=0; endif")
+            expression = None
+        elif kind == "Wrap To Zero":
+            lines.append(f"if {u}>({num('threshold')}), {target}=0; else {target}={u}; endif")
+            expression = None
+        elif kind == "Repeating Sequence":
+            tv = _matrix_literal(p["time_values"])
+            ov = _matrix_literal(p["output_values"])
+            t0_v, per_v = _number(p["time_values"][0]), _number(p["time_values"][-1] - p["time_values"][0])
+            expression = f"interp1({tv},{ov},({t0_v})+mod(t-({t0_v}),{per_v}),'linear')"
+        elif kind == "Assertion":
+            if p["enabled"] != 0.0:
+                lines.append(f"if update && {u}==0, error('OctaLink: Assertion failed on {b.name} at t=%g', t); endif")
+            expression = u
         elif kind in discrete_tf:
             A, B, C, D = ss[b]
             first, last = dstate.get(b, (0, -1))
@@ -526,7 +597,7 @@ def _generate(document, specs, standalone=False):
                 expression += f"+{_matrix(D) if isinstance(D, np.ndarray) else _number(D)}*{u}"
         elif kind == "Mux":
             expression = "[" + ";".join(raw) + "]"
-        elif kind in ("Demux", "Scope", "To CSV", "Display", "Terminator"):
+        elif kind in ("Demux", "Scope", "To CSV", "Display", "Terminator", "To Workspace"):
             expression = raw[0]
         elif kind == "XY Graph":
             expression = f"[{raw[0]};{raw[1]}]"
@@ -631,6 +702,8 @@ def _generate(document, specs, standalone=False):
         lines.append("x=ol_sdirk4(t,x,z,hits,k1,h,t_end); ol_finite(x); endif")
     elif solver == "ode45":
         lines.append("x=ol_ode45(t,x,z,hits,k1,tn,t_end); ol_finite(x); endif")
+    elif solver == "ode23":
+        lines.append("x=ol_ode23(t,x,z,hits,k1,tn,t_end); ol_finite(x); endif")
     elif solver == "ode1":
         lines.append("x=x+h*k1; ol_finite(x); endif")
     elif solver == "ode2":
