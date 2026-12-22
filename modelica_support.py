@@ -427,7 +427,7 @@ def internal_variables(directory):
     return [(v.get("name"), v.get("name") in states) for v in variables
             if v.get("causality", "local") == "local" and _typed(v)[1] != "String"
             and v.get("variability", "continuous") in ("continuous", "discrete")
-            and not v.get("name").startswith(("_", "der("))]
+            and not re.match(r"_|der\(|temp_\d+$", v.get("name"))]       # the last ones are the compiler's own
 
 
 def describe(directory, extra=""):
@@ -704,12 +704,14 @@ def make_paths_absolute(document, directory):
 
 def make_paths_relative(document, directory):
     """Store model files that lie below the diagram relative to it, so both can be moved."""
-    base = Path(os.path.abspath(directory))
     for entry in _each_block(document.get("root", document)):
         file = str(entry.get("params", {}).get(FILE_KEY, "")).strip()
         if file and Path(file).is_absolute():
-            with contextlib.suppress(ValueError):
-                entry["params"][FILE_KEY] = Path(os.path.abspath(file)).relative_to(base).as_posix()
+            # As written, then with links and short Windows names resolved on both sides.
+            for spelled in (os.path.abspath, os.path.realpath):
+                with contextlib.suppress(ValueError):
+                    entry["params"][FILE_KEY] = Path(spelled(file)).relative_to(spelled(directory)).as_posix()
+                    break
 
 
 # -------------------------------------------------------- classes in a file

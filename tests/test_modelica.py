@@ -593,6 +593,16 @@ class WithoutJModelica(unittest.TestCase):
         save_document(folder / "d.json", d.data, BLOCK_SPECS)
         stored = json.loads((folder / "d.json").read_text(encoding="utf-8"))["root"]["blocks"][1]["params"]
         self.assertEqual(stored["model file"], "models/m.fmu")
+        # The same when the directory is reached through a link.
+        link = WORK / "link"
+        try:
+            link.symlink_to(folder, target_is_directory=True)
+        except OSError:
+            pass                            # Windows asks for a privilege
+        else:
+            data = {"blocks": [dict(d.data["root"]["blocks"][1], params={"model file": str(link / "models" / "m.fmu")})]}
+            support.make_paths_relative(data, folder)
+            self.assertEqual(data["blocks"][0]["params"]["model file"], "models/m.fmu")
         moved = WORK / "moved"
         folder.rename(moved)
         data = read_document(moved / "d.json", BLOCK_SPECS)
