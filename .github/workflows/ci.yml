@@ -98,9 +98,17 @@ jobs:
           sudo apt-get update -y -qq
           sudo apt-get install -y -qq --no-install-recommends build-essential octave libegl1 libgl1 libxkbcommon0 libdbus-1-3
 
-      - name: Install GNU Octave (macOS)
-        if: runner.os == 'macOS'
+      - name: Install GNU Octave (macOS arm64)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install octave
+
+      # Homebrew has no ready-made Octave for Intel Macs any more and builds it for over 40 minutes.
+      - name: Install GNU Octave (macOS x86_64)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          curl -fsSL --retry 5 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$RUNNER_TEMP" bin/micromamba
+          "$RUNNER_TEMP/bin/micromamba" create -y -q -p "$RUNNER_TEMP/octave" -c conda-forge --override-channels octave
+          echo "OCTALINK_OCTAVE=$RUNNER_TEMP/octave/bin/octave-cli" >> "$GITHUB_ENV"
 
       - name: Restore GNU Octave (Windows)
         if: runner.os == 'Windows'
