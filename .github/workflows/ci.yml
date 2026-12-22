@@ -109,6 +109,7 @@ jobs:
           curl -fsSL --retry 5 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$RUNNER_TEMP" bin/micromamba
           "$RUNNER_TEMP/bin/micromamba" create -y -q -p "$RUNNER_TEMP/octave" -c conda-forge --override-channels octave
           echo "OCTALINK_OCTAVE=$RUNNER_TEMP/octave/bin/octave-cli" >> "$GITHUB_ENV"
+          echo "OCTAVE_HOME=$RUNNER_TEMP/octave" >> "$GITHUB_ENV"  # this build crashes at startup without it
 
       - name: Restore GNU Octave (Windows)
         if: runner.os == 'Windows'
