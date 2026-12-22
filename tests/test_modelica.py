@@ -88,6 +88,14 @@ equation
   output Real y;
 equation
   y = (if negate then -1 else 1)*n*a;""",
+    # Its replies are longer than what a pipe takes in one piece.
+    "Many": """
+  input Real u; output Real y;
+protected
+  Real x[1500](each start = 0, each fixed = true);
+equation
+  der(x[1]) = u; for i in 2:1500 loop der(x[i]) = u*i; end for;
+  y = x[1500];""",
     "Delayed": """
   input Real u; output Real y;
 equation
@@ -270,6 +278,11 @@ class KnownSolutions(unittest.TestCase):
         for backend in ("python", "octave"):
             t, y = d.run(backend)
             np.testing.assert_allclose(y[:, 0] + y[:, 0] ** 3, 10 * t, atol=1e-7)
+
+    def test_many_states(self):
+        d = Diagram(stop=.1).add("u", "Constant", value="2")
+        d.add_params("P", "Modelica Model", modelica("Many")).wire(("u", "P")).scope("P")
+        self.check(d, lambda t: 3000 * t, 1e-9)
 
     def test_delay_inside_the_model(self):
         d = Diagram().add("u", "Ramp", slope="2", start_time="0", initial_output="0")
@@ -561,7 +574,8 @@ class WithoutJModelica(unittest.TestCase):
             with self.assertRaisesRegex(ModelicaError, "JModelica was not found. Install it"):
                 configure(params)
         for variable in ("OCTALINK_JMODELICA", "JMODELICA_HOME"):
-            with patch.dict(os.environ, {variable: str(WORK / "nowhere")}):
+            others = {k: v for k, v in os.environ.items() if k not in ("OCTALINK_JMODELICA", "JMODELICA_HOME")}
+            with patch.dict(os.environ, dict(others, **{variable: str(WORK / "nowhere")}), clear=True):
                 self.assertIsNone(support.discover_jmodelica())
                 with self.assertRaisesRegex(ModelicaError, f"{variable} is set to .*nowhere"):
                     configure(params)

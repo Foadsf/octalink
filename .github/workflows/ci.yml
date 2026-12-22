@@ -115,7 +115,7 @@ jobs:
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP octave.7z
-          curl.exe -fsSL --retry 5 -o $archive https://ftpmirror.gnu.org/gnu/octave/windows/octave-11.3.0-w64.7z
+          curl.exe -fsSL --retry 5 -o $archive https://ftp.gnu.org/gnu/octave/windows/octave-11.3.0-w64.7z
           if ($LASTEXITCODE) { throw "The download of GNU Octave failed." }
           7z x -y -bso0 -bsp0 "-o$env:RUNNER_TEMP/octave" $archive
           if ($LASTEXITCODE) { throw "The archive of GNU Octave could not be unpacked." }

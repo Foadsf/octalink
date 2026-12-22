@@ -417,34 +417,41 @@ function flag = ol_fmu_request(k, op, t, x, u)
   fwrite(f.in, [op; t; x(:); u(:)], 'double', 0, 'ieee-le'); fflush(f.in);
   flag = ol_fmu_receive(k, x, u, t);
 endfunction
-function r = ol_fmu_read(f, count, type)
-  % On Windows popen2 gives a pipe that does not wait: no data yet looks like the
-  % end of the file. The host keeps f.alive open, and Windows deletes a file only
-  % when no process has it open, so the file tells whether the host still runs.
-  r = zeros(0,1); polls = 0; ended = false; started = tic();
+function r = ol_fmu_read(f, count)
+  % popen2 gives a pipe that does not wait: no data yet looks like the end of the
+  % file, and a long reply arrives in pieces that need not end between two numbers.
+  r = zeros(0,1,'uint8'); polls = 0; ended = false; started = tic();
   while numel(r) < count
-    more = fread(f.out, count - numel(r), type, 0, 'ieee-le');
+    more = fread(f.out, count - numel(r), 'uint8=>uint8');
     r = [r; more];
     if isempty(more)
-      if ended || (~ispc() && feof(f.out))
+      if ended
         error('OctaLink: %s: the FMU process ended', f.name);
       endif
       fclear(f.out); polls++;
       if polls > 2000
         pause(0.002);
-        if mod(polls, 50) == 0
-          if exist(f.alive, 'file'), ended = unlink(f.alive) == 0;
-          else ended = toc(started) > {HOST_START_SECONDS}; endif
-        endif
+        if mod(polls, 50) == 0, ended = ol_fmu_ended(f, started); endif
       endif
     endif
   endwhile
 endfunction
+function ended = ol_fmu_ended(f, started)
+  if ~ispc()
+    ended = waitpid(f.pid, WNOHANG) ~= 0;
+  elseif exist(f.alive, 'file')
+    % waitpid always waits on Windows. The host keeps this file open, and Windows
+    % deletes a file only when no process has it open.
+    ended = unlink(f.alive) == 0;
+  else
+    ended = toc(started) > {HOST_START_SECONDS};
+  endif
+endfunction
 function flag = ol_fmu_receive(k, x, u, t)
   global OL_FMU
-  f = OL_FMU{{k}}; r = ol_fmu_read(f, f.size, 'double');
+  f = OL_FMU{{k}}; r = typecast(ol_fmu_read(f, 8*f.size), 'double');
   if r(1) ~= 0
-    error('OctaLink: %s: %s', f.name, char(ol_fmu_read(f, r(2), 'uint8')'));
+    error('OctaLink: %s: %s', f.name, char(ol_fmu_read(f, r(2))'));
   endif
   f.next = r(2); flag = r(3) ~= 0; n = 3;
   f.y = r(n+1:n+f.ny); n = n + f.ny;
@@ -986,7 +993,10 @@ def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
         lines += [f"results({s}).id={b.block_id}; results({s}).time=times;",
                   f"results({s}).values=Y{s}; results({s}).labels={{{label_values}}};"]
     if modelica:
-        lines += ["for k=1:numel(OL_FMU), fclose(OL_FMU{k}.in); fclose(OL_FMU{k}.out); waitpid(OL_FMU{k}.pid); endfor"]
+        # A later host inherits the pipes of the earlier ones, so no host sees the
+        # end of its input before all are closed.
+        lines += ["for k=1:numel(OL_FMU), fclose(OL_FMU{k}.in); fclose(OL_FMU{k}.out); endfor",
+                  "for k=1:numel(OL_FMU), waitpid(OL_FMU{k}.pid); endfor"]
     lines += ["endfunction", "octalink_results=ol_run();",
               "outdir=fileparts(mfilename('fullpath'));",
               "for sink=1:numel(octalink_results)",
