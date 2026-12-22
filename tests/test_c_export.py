@@ -155,7 +155,8 @@ class CExportTests(unittest.TestCase):
         np.testing.assert_allclose(rows[:, 1], 2.25+3.75*np.exp(-4*rows[:, 0]), atol=4e-8, rtol=0)
 
     def test_shipped_models_every_time_and_channel(self):
-        for path in sorted((ROOT / "examples").glob("*.json")):
+        # The Modelica examples need JModelica; tests/test_modelica.py covers them.
+        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith("modelica_")):
             with self.subTest(model=path.name):
                 document = json.loads(path.read_text(encoding="utf-8"))
                 engine = SimulationEngine()

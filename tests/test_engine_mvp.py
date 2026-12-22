@@ -433,7 +433,8 @@ class EngineMVPTests(unittest.TestCase):
         self.assertEqual(scope.scope_labels, ["A", "B", "C"])
 
     def test_shipped_examples_hierarchy_and_finite_outputs(self):
-        for path in sorted((ROOT / "examples").glob("*.json")):
+        # The Modelica examples need JModelica; tests/test_modelica.py covers them.
+        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith("modelica_")):
             with self.subTest(example=path.name):
                 data = json.loads(path.read_text(encoding="utf-8"))
                 scene = Scene.from_json(data["root"])

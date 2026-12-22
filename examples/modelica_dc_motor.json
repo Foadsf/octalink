@@ -1,0 +1,147 @@
+{
+  "version": "4.1",
+  "stop_time": "5.0",
+  "dt": "0.005",
+  "backend": "python",
+  "solver": "rk4",
+  "description": "Speed control of a DC motor written in Modelica with components of the Modelica Standard Library. A PI controller drives the armature voltage. The loop is linear, so its step response is known exactly.",
+  "root": {
+    "connection_style": "orthogonal",
+    "blocks": [
+      {
+        "id": 1,
+        "type": "Step",
+        "name": "Reference",
+        "x": 60,
+        "y": 200,
+        "flipped": false,
+        "params": {
+          "step_time": "0.5",
+          "initial_val": "0.0",
+          "final_val": "1.0"
+        }
+      },
+      {
+        "id": 2,
+        "type": "Sum",
+        "name": "Error",
+        "x": 220,
+        "y": 202,
+        "flipped": false,
+        "params": {
+          "signs": "+-"
+        }
+      },
+      {
+        "id": 3,
+        "type": "PID Controller",
+        "name": "PI Controller",
+        "x": 350,
+        "y": 200,
+        "flipped": false,
+        "params": {
+          "Kp": "2.0",
+          "Ki": "4.0",
+          "Kd": "0.0",
+          "N": "100.0"
+        }
+      },
+      {
+        "id": 4,
+        "type": "Modelica Model",
+        "name": "Motor",
+        "x": 540,
+        "y": 190,
+        "flipped": false,
+        "params": {
+          "model file": "modelica/DCMotor.mo",
+          "model class": "DCMotor",
+          "interface": "{\"states\":3,\"indicators\":0,\"inputs\":[{\"name\":\"v\",\"type\":\"Real\"}],\"outputs\":[{\"name\":\"i\",\"type\":\"Real\",\"depends\":[]},{\"name\":\"w\",\"type\":\"Real\",\"depends\":[]}],\"parameters\":[{\"name\":\"J\",\"type\":\"Real\",\"start\":\"0.01\",\"unit\":\"kg.m2\",\"description\":\"Rotor and load inertia\"},{\"name\":\"L\",\"type\":\"Real\",\"start\":\"0.5\",\"unit\":\"H\",\"description\":\"Armature inductance\"},{\"name\":\"R\",\"type\":\"Real\",\"start\":\"1.0\",\"unit\":\"Ohm\",\"description\":\"Armature resistance\"},{\"name\":\"b\",\"type\":\"Real\",\"start\":\"0.1\",\"unit\":\"N.m.s/rad\",\"description\":\"Viscous friction\"},{\"name\":\"emf.fixed.phi0\",\"type\":\"Real\",\"start\":\"0.0\",\"unit\":\"rad\",\"description\":\"Fixed offset angle of housing\"},{\"name\":\"friction.phi_nominal\",\"type\":\"Real\",\"start\":\"1.0E-4\",\"unit\":\"rad\",\"description\":\"Nominal value of phi_rel (used for scaling)\"},{\"name\":\"friction.stateSelect\",\"type\":\"Integer\",\"start\":\"4\",\"description\":\"Priority to use phi_rel and w_rel as states\"},{\"name\":\"housing.phi0\",\"type\":\"Real\",\"start\":\"0.0\",\"unit\":\"rad\",\"description\":\"Fixed offset angle of housing\"},{\"name\":\"k\",\"type\":\"Real\",\"start\":\"0.1\",\"unit\":\"N.m/A\",\"description\":\"Torque and back-EMF constant\"},{\"name\":\"resistor.T_ref\",\"type\":\"Real\",\"start\":\"300.15\",\"unit\":\"K\",\"description\":\"Reference temperature\"},{\"name\":\"resistor.alpha\",\"type\":\"Real\",\"start\":\"0.0\",\"unit\":\"1/K\",\"description\":\"Temperature coefficient of resistance (R_actual = R*(1 + alpha*(T_heatPort - T_ref))\"},{\"name\":\"rotor.stateSelect\",\"type\":\"Integer\",\"start\":\"3\",\"description\":\"Priority to use phi and w as states\"}]}"
+        }
+      },
+      {
+        "id": 5,
+        "type": "Mux",
+        "name": "Signals",
+        "x": 760,
+        "y": 185,
+        "flipped": false,
+        "params": {
+          "inputs": "2"
+        }
+      },
+      {
+        "id": 6,
+        "type": "Scope",
+        "name": "Speed",
+        "x": 860,
+        "y": 180,
+        "flipped": false,
+        "params": {
+          "title": "Reference and speed"
+        }
+      },
+      {
+        "id": 7,
+        "type": "Scope",
+        "name": "Current",
+        "x": 760,
+        "y": 330,
+        "flipped": false,
+        "params": {
+          "title": "Armature current"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "from_block": 1,
+        "from_port": 0,
+        "to_block": 2,
+        "to_port": 0
+      },
+      {
+        "from_block": 2,
+        "from_port": 0,
+        "to_block": 3,
+        "to_port": 0
+      },
+      {
+        "from_block": 3,
+        "from_port": 0,
+        "to_block": 4,
+        "to_port": 0
+      },
+      {
+        "from_block": 4,
+        "from_port": 1,
+        "to_block": 2,
+        "to_port": 1
+      },
+      {
+        "from_block": 1,
+        "from_port": 0,
+        "to_block": 5,
+        "to_port": 0
+      },
+      {
+        "from_block": 4,
+        "from_port": 1,
+        "to_block": 5,
+        "to_port": 1
+      },
+      {
+        "from_block": 5,
+        "from_port": 0,
+        "to_block": 6,
+        "to_port": 0
+      },
+      {
+        "from_block": 4,
+        "from_port": 0,
+        "to_block": 7,
+        "to_port": 0
+      }
+    ]
+  }
+}

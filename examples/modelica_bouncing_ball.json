@@ -1,0 +1,79 @@
+{
+  "version": "4.1",
+  "stop_time": "2.0",
+  "dt": "0.01",
+  "backend": "python",
+  "solver": "rk4",
+  "description": "A bouncing ball in Modelica. The impacts are state events inside the compiled model, located exactly between the steps of the diagram; the height is known in closed form.",
+  "root": {
+    "connection_style": "orthogonal",
+    "blocks": [
+      {
+        "id": 1,
+        "type": "Constant",
+        "name": "Push",
+        "x": 80,
+        "y": 195,
+        "flipped": false,
+        "params": {
+          "value": "0.0"
+        }
+      },
+      {
+        "id": 2,
+        "type": "Modelica Model",
+        "name": "Ball",
+        "x": 260,
+        "y": 190,
+        "flipped": false,
+        "params": {
+          "model file": "modelica/BouncingBall.mo",
+          "model class": "BouncingBall",
+          "interface": "{\"states\":2,\"indicators\":1,\"inputs\":[{\"name\":\"push\",\"type\":\"Real\"}],\"outputs\":[{\"name\":\"h\",\"type\":\"Real\",\"depends\":[]},{\"name\":\"impacts\",\"type\":\"Integer\",\"depends\":[]}],\"parameters\":[{\"name\":\"e\",\"type\":\"Real\",\"start\":\"0.7\",\"description\":\"Coefficient of restitution\"},{\"name\":\"g\",\"type\":\"Real\",\"start\":\"9.81\",\"unit\":\"m/s2\",\"description\":\"Gravitational acceleration\"},{\"name\":\"h0\",\"type\":\"Real\",\"start\":\"1.0\",\"unit\":\"m\",\"description\":\"Initial height\"}]}"
+        }
+      },
+      {
+        "id": 3,
+        "type": "Scope",
+        "name": "Height",
+        "x": 520,
+        "y": 130,
+        "flipped": false,
+        "params": {
+          "title": "Height of the ball"
+        }
+      },
+      {
+        "id": 4,
+        "type": "Scope",
+        "name": "Impacts",
+        "x": 520,
+        "y": 270,
+        "flipped": false,
+        "params": {
+          "title": "Number of impacts"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "from_block": 1,
+        "from_port": 0,
+        "to_block": 2,
+        "to_port": 0
+      },
+      {
+        "from_block": 2,
+        "from_port": 0,
+        "to_block": 3,
+        "to_port": 0
+      },
+      {
+        "from_block": 2,
+        "from_port": 1,
+        "to_block": 4,
+        "to_port": 0
+      }
+    ]
+  }
+}
