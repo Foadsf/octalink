@@ -453,6 +453,7 @@ def create_mvp_window(base, module):
                 "Check": self.action("Check Model", self.check_model, "Ctrl+D"),
                 "Workspace": self.action("Model Workspace...", self.edit_model_workspace, "Ctrl+Shift+W"),
                 "ConfigParams": self.action("Model Settings...", self.open_config_params, "Ctrl+E"),
+                "JModelica": self.action("JModelica Settings...", self.configure_jmodelica),
                 "DataInspector": self.action("Data Inspector", self.open_data_inspector),
                 "AutoArrange": self.action("Auto-Arrange", self.auto_arrange_diagram, "Ctrl+Shift+A"),
             }
@@ -476,6 +477,7 @@ def create_mvp_window(base, module):
             modeling_menu.addAction(self.actions_map["ConfigParams"])
             modeling_menu.addAction(self.actions_map["Check"])
             modeling_menu.addAction(self.actions_map["AutoArrange"])
+            modeling_menu.addAction(self.actions_map["JModelica"])
             # Simulation menu: every run control is also a menu action, which
             # keyboard users and UI Automation can reach (the engine combo's
             # accessible value is read-only).
@@ -649,6 +651,7 @@ def create_mvp_window(base, module):
             tool(row, "Flip", self.on_flip_selected_clicked, "flip")
             row = group(modeling, "Design Data")
             tool(row, "Model Workspace", self.edit_model_workspace, "m_code")
+            tool(row, "JModelica Settings", self.configure_jmodelica, "cat_User-Defined")
             modeling.addStretch()
             formatting = tab("Format")
             row = group(formatting, "Layout")
@@ -888,17 +891,111 @@ def create_mvp_window(base, module):
             self.property_name.setAccessibleName("Block name")
             form.addRow("Name", self.property_name)
             self.property_edits = {}
-            for key, value in block.params.items():
-                edit = QLineEdit(str(value))
-                edit.setToolTip(key)
-                edit.setAccessibleName(key.replace("_", " ").title())
-                form.addRow(key.replace("_", " ").title(), edit)
-                self.property_edits[key] = edit
+            if block.block_type == "Modelica Model":
+                self.show_modelica_properties(block, form)
+            else:
+                for key, value in block.params.items():
+                    edit = QLineEdit(str(value))
+                    edit.setToolTip(key)
+                    edit.setAccessibleName(key.replace("_", " ").title())
+                    form.addRow(key.replace("_", " ").title(), edit)
+                    self.property_edits[key] = edit
             self.properties_layout.addLayout(form)
             apply = QPushButton("Apply")
             apply.clicked.connect(self.apply_properties)
             self.properties_layout.addWidget(apply)
             self.properties_layout.addStretch()
+
+        def show_modelica_properties(self, block, form):
+            """The model's own parameters, with their defaults as hints; the rest is in the dialog."""
+            from modelica_support import CLASS_KEY, FILE_KEY, ModelicaError, read_interface
+            file, model_class = str(block.params.get(FILE_KEY, "")), str(block.params.get(CLASS_KEY, ""))
+            text = QLabel(model_class or Path(file).name or "No model chosen yet.")
+            text.setToolTip(file)
+            text.setWordWrap(True)
+            form.addRow("Model", text)
+            choose = QPushButton("Model, Source and Ports…")
+            choose.clicked.connect(lambda: self.edit_modelica_block(block))
+            form.addRow(choose)
+            try:
+                parameters = read_interface(block.params)["parameters"]
+            except ModelicaError as exc:
+                parameters = []
+                form.addRow(QLabel(str(exc)))
+            for parameter in parameters:
+                edit = QLineEdit(str(block.params.get(parameter["name"], "")))
+                edit.setPlaceholderText(parameter["start"])
+                edit.setAccessibleName(parameter["name"])
+                edit.setToolTip(parameter["description"] or parameter["name"])
+                unit = f"  [{parameter['unit']}]" if parameter["unit"] else ""
+                form.addRow(parameter["name"] + unit, edit)
+                self.property_edits[parameter["name"]] = edit
+
+        def edit_modelica_block(self, block):
+            if self.worker:
+                return
+            from modelica_dialog import ModelicaBlockDialog
+            directory = str(self.file_path.parent) if self.file_path else ""
+            dialog = ModelicaBlockDialog(block.name, block.params, self, directory)
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self.apply_block_parameters(block, dialog.name, dialog.params)
+                self.show_properties()
+            dialog.deleteLater()
+
+        def configure_jmodelica(self):
+            """Choose the JModelica for this session, for both engines (OCTALINK_JMODELICA)."""
+            from modelica_dialog import choose_jmodelica, jmodelica_status
+            path = choose_jmodelica(self, os.environ.get("OCTALINK_JMODELICA", ""))
+            if path is None:
+                return
+            if path:
+                os.environ["OCTALINK_JMODELICA"] = path
+            else:
+                os.environ.pop("OCTALINK_JMODELICA", None)
+            self.log(jmodelica_status())
+
+        def _rewire_modelica(self, block, params):
+            """Give the block its new ports and keep each wire on the port it was drawn to, by name.
+
+            Returns the names of ports whose wires had to go.
+            """
+            from modelica_support import port_names
+            old_inputs, old_outputs = block.modelica_ports()
+            if (old_inputs, old_outputs) == port_names(params):
+                return []
+            scene, kept, lost = block.scene(), [], []
+            for names, ports, is_input in ((old_inputs, block.in_ports, True), (old_outputs, block.out_ports, False)):
+                for name, port in zip(names, ports):
+                    for wire in list(port.wires):
+                        if wire.start_port.parent_block is wire.end_port.parent_block and is_input:
+                            continue        # a wire from the block to itself is handled at its output
+                        kept.append((name, is_input, wire.start_port, wire.end_port, wire.label))
+            loops = {id(end): old_inputs[end.index] for _, is_input, _, end, _ in kept
+                     if not is_input and end.parent_block is block}
+            for _, _, start, end, _ in kept:
+                for wire in list(end.wires):
+                    scene.remove_wire(wire)
+            block.prepareGeometryChange()
+            block.params = params
+            block.rebuild_ports()
+            inputs, outputs = block.modelica_ports()
+            for name, is_input, start, end, label in kept:
+                if name not in (inputs if is_input else outputs):
+                    lost.append(name)
+                    continue
+                if is_input:
+                    end = block.in_ports[inputs.index(name)]
+                else:
+                    start = block.out_ports[outputs.index(name)]
+                    if id(end) in loops:
+                        if loops[id(end)] not in inputs:
+                            lost.append(loops[id(end)])
+                            continue
+                        end = block.in_ports[inputs.index(loops[id(end)])]
+                scene.connect_ports(start, end)
+                if label and end.wires:
+                    end.wires[-1].label = label
+            return lost
 
         def apply_properties(self):
             block = self._properties_block
@@ -906,6 +1003,11 @@ def create_mvp_window(base, module):
                 return
             name = self.property_name.text().strip()
             params = {key: edit.text().strip() for key, edit in self.property_edits.items()}
+            if block.block_type == "Modelica Model":
+                # An empty field means the model's default, which is not stored.
+                from modelica_support import OWN_KEYS
+                params = {key: value for key, value in params.items() if value}
+                params = {**{key: block.params.get(key, "") for key in OWN_KEYS}, **params}
             self.apply_block_parameters(block, name, params)
 
         def apply_block_parameters(self, block, name, params):
@@ -919,7 +1021,7 @@ def create_mvp_window(base, module):
                         entry.update(name=name, params=params)
                         # Remove wires to ports that disappear, consistently with Qt rebuild_ports.
                         ni, no = len(block.in_ports), len(block.out_ports)
-                        if block.block_type in ("Mux", "Demux", "Sum", "Product"):
+                        if block.block_type in ("Mux", "Demux", "Sum", "Product", "Modelica Model"):
                             ni, no = port_counts(block.block_type, dict(block.spec["params"], **params), block.spec)
                         scene["wires"] = [w for w in scene["wires"] if not ((w["to_block"] == block.block_id and w["to_port"] >= ni) or (w["from_block"] == block.block_id and w["from_port"] >= no))]
                     if "sub_scene" in entry:
@@ -948,7 +1050,12 @@ def create_mvp_window(base, module):
                 return False
             self.push_undo_snapshot()
             block.prepareGeometryChange()
-            block.name, block.params = name, params
+            block.name = name
+            if block.block_type == "Modelica Model":
+                lost = self._rewire_modelica(block, params)
+                if lost:
+                    self.log(f"{name}: removed the wires of ports the model no longer has: {', '.join(lost)}.")
+            block.params = params
             block.rebuild_ports()
             if block.scene() and block.scene().owner_subsystem:
                 block.scene().owner_subsystem.rebuild_ports()
@@ -1456,6 +1563,8 @@ def create_mvp_window(base, module):
                 data = validate_document(self.serialize_model(), module.BLOCK_SPECS)
                 scene = detached_graph(data, module.BLOCK_SPECS)
                 self.sim_engine.compile_graph(scene)
+                from modelica_support import check_toolchain
+                check_toolchain(scene)
                 if data.get("backend") == "octave":
                     from octave_backend import discover_octave
                     if not discover_octave(self.octave_executable):

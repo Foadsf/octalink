@@ -812,6 +812,17 @@ BLOCK_SPECS = {
         "params": {"enabled": "1"},
         "color": "#FFEBEE",
         "symbol": "Assert"
+    },
+    # A Modelica class compiled with JModelica, or any FMI 2.0 model-exchange
+    # FMU. Ports come from the compiled model (see modelica_support).
+    "Modelica Model": {
+        "category": "User-Defined",
+        "inputs": 0,
+        "outputs": 0,
+        "direct_feedthrough": False,
+        "params": {"model file": "", "model class": "", "extra outputs": "", "interface": ""},
+        "color": "#F3E5F5",
+        "symbol": "Modelica"
     }
 }
 
@@ -996,6 +1007,14 @@ class BlockItem(QGraphicsItem):
         except (ValueError, KeyError):
             return self.spec["inputs"]
 
+    def modelica_ports(self):
+        """Port names of a Modelica block, shown inside it; empty for an unreadable draft."""
+        from modelica_support import port_names
+        try:
+            return port_names(self.params)
+        except ValueError:
+            return [], []
+
     def _compute_dimensions(self):
         if self.block_type == "Sum":
             size = max(56, self._input_count_hint() * 22)
@@ -1015,6 +1034,11 @@ class BlockItem(QGraphicsItem):
         elif self.block_type in ("Transfer Fcn", "PID Controller", "Zero-Order Hold", "State-Space", "Octave Function",
                                  "Discrete Transfer Fcn", "Discrete Zero-Pole"):
             self.width, self.height = 110, 60
+        elif self.block_type == "Modelica Model":
+            inputs, outputs = self.modelica_ports()
+            longest = max([len(name) for name in inputs + outputs], default=0)
+            self.width = 120 + 5 * max(0, min(longest, 12) - 4) * (2 if inputs and outputs else 1)
+            self.height = max(66, 22 * max(len(inputs), len(outputs)) + 12)
         elif self.block_type == "Pulse Generator":
             self.width, self.height = 88, 60
         elif self.block_type == "Switch":
@@ -1556,6 +1580,23 @@ class BlockItem(QGraphicsItem):
             painter.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "!")
 
+        elif self.block_type == "Modelica Model":
+            painter.setPen(QColor("#4A148C"))
+            painter.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            title = str(self.params.get("model class", "")).split(".")[-1]
+            title = title or os.path.basename(str(self.params.get("model file", ""))) or "Modelica"
+            painter.drawText(rect.adjusted(4, 3, -4, 0), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                             painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, int(self.width) - 8))
+            painter.setFont(QFont("Segoe UI", 7))
+            painter.setPen(QColor("#333333"))
+            for ports, names, left in ((self.in_ports, self.modelica_ports()[0], not self.flipped),
+                                       (self.out_ports, self.modelica_ports()[1], self.flipped)):
+                side = Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight
+                for port, name in zip(ports, names):
+                    name = name if len(name) <= 12 else name[:11] + "…"
+                    painter.drawText(QRectF(9, port.pos().y() - 8, self.width - 18, 16),
+                                     side | Qt.AlignmentFlag.AlignVCenter, name)
+
         else:
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.spec["symbol"])
 
@@ -1986,6 +2027,8 @@ class SimCanvasScene(QGraphicsScene):
                     item.update()
                     if self.parent_window and hasattr(self.parent_window, "show_properties"):
                         self.parent_window.show_properties()
+                elif item.block_type == "Modelica Model" and hasattr(self.parent_window, "edit_modelica_block"):
+                    self.parent_window.edit_modelica_block(item)
                 else:
                     ParamDialog(item, self.parent_window).exec()
                 return
@@ -2160,6 +2203,10 @@ class SimulationEngine:
                     prim_blocks.append(b)
 
         collect(root_scene)
+        # Each output of a Modelica block is a block of its own from here on: a
+        # scalar with exactly the inputs it depends on. Ordering, algebraic loops
+        # and signal widths then need no special case for several outputs.
+        modelica_outputs = {b: self._modelica_outputs(b) for b in prim_blocks if b.block_type == "Modelica Model"}
 
         def resolve_source(in_port: PortItem, visited=None):
             if visited is None:
@@ -2203,6 +2250,8 @@ class SimulationEngine:
                     return resolve_source(out_blk.in_ports[0], visited)
                 return None
 
+            if src_blk in modelica_outputs:
+                return (modelica_outputs[src_blk][src_port.index], 0)
             return (src_blk, src_port.index)
 
         def visible_name(in_port):
@@ -2221,16 +2270,40 @@ class SimulationEngine:
                                   key=lambda b: int(b.params.get("port_number", 1)))
                 if src_port.index < len(outports):
                     return f"{src_blk.name}/{outports[src_port.index].name}"
+            if src_blk in modelica_outputs:
+                return modelica_outputs[src_blk][src_port.index].name
             return src_blk.name
 
         source_map = {}
         self.signal_names = {}
+        prim_blocks += [port for ports in modelica_outputs.values() for port in ports]
         for b in prim_blocks:
             source_map[b] = [resolve_source(p) for p in b.in_ports]
             for index, port in enumerate(b.in_ports):
                 self.signal_names[(b, index)] = visible_name(port)
 
         return prim_blocks, source_map
+
+    @staticmethod
+    def _modelica_description(block):
+        """The compiled model during a simulation, otherwise what the diagram stores of it."""
+        from modelica_support import read_interface
+        return getattr(block, "modelica", None) or read_interface(block.params)
+
+    def _modelica_outputs(self, block):
+        from modelica_support import OUTPUT_TYPE
+        from mvp_model import GraphObject
+        outputs = self._modelica_description(block)["outputs"]
+        ports = []
+        for index, output in enumerate(outputs):
+            port = GraphObject(block_id=block.block_id, block_type=OUTPUT_TYPE, params={},
+                               name=f"{block.name}/{output['name']}" if len(outputs) > 1 else block.name,
+                               spec={"direct_feedthrough": bool(output["depends"])},
+                               modelica_block=block, output_index=index, input_indices=output["depends"])
+            port.in_ports = [block.in_ports[i] for i in output["depends"]]
+            port.out_ports = [GraphObject(parent_block=port, index=0, wires=block.out_ports[index].wires)]
+            ports.append(port)
+        return ports
 
     def prepare_blocks(self, blocks):
         """Parse and validate block semantics independently of draft wiring.
@@ -2244,9 +2317,24 @@ class SimulationEngine:
         has_direct_ft = {}
         total_states = 0
 
+        from modelica_support import CLASS_KEY, FILE_KEY, ModelicaError, parameter_values
         from octalink_engine_support import normalize_operators
         for b in blocks:
             p = {}
+            if b.block_type == "Modelica Model":
+                try:
+                    if not str(b.params.get(FILE_KEY, "")).strip() and not str(b.params.get(CLASS_KEY, "")).strip():
+                        raise ModelicaError("choose a Modelica file and class, or an .fmu file.")
+                    description = self._modelica_description(b)
+                    values = parameter_values(b.params, description, self.eval_scalar)
+                except ModelicaError as exc:
+                    raise ModelicaError(f"{b.name}: {exc}") from None
+                parsed[b] = {"values": values}
+                has_direct_ft[b] = False
+                if description["states"]:
+                    state_slices[b] = slice(total_states, total_states + description["states"])
+                    total_states += description["states"]
+                continue
             for k, v in b.params.items():
                 try:
                     if k in ("signs", "ops", "operator", "expression", "title", "filename",
@@ -2711,7 +2799,7 @@ class SimulationEngine:
                          has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=0.01,
                          Z_dtf=None, Z_chart=None, algebraic_loops=(),
                          Z_dint=None, Z_rand=None, Z_ratelim=None, Z_backlash=None, Z_tdelay=None,
-                         Z_mem=None, Z_idelay=None, Z_wn=None, Z_cnt=None, Z_detect=None):
+                         Z_mem=None, Z_idelay=None, Z_wn=None, Z_cnt=None, Z_detect=None, fmus=None):
         Z_dtf = {} if Z_dtf is None else Z_dtf
         Z_chart = {} if Z_chart is None else Z_chart
         Z_dint = {} if Z_dint is None else Z_dint
@@ -2747,6 +2835,8 @@ class SimulationEngine:
                 self._extract_port_signal(out_signals, conn)
                 for conn in source_map[b]
             ]
+            if b.block_type == "Modelica Output":
+                return fmus.output(b, t, state_vec, [self._as_scalar(value) for value in raw_inputs])
             vector_block = b.block_type in self.VECTOR_INPUT_BLOCKS
             u0 = self._as_scalar(raw_inputs[0]) if raw_inputs and not vector_block else 0.0
 
@@ -3128,6 +3218,8 @@ class SimulationEngine:
                         out_signals[b] = float(state_vec[state_slices[b]][0])
                     elif b.block_type == "Unit Delay":
                         out_signals[b] = float(Z_delay[b])
+                    elif b.block_type == "Modelica Output":
+                        out_signals[b] = fmus.output(b, t, state_vec, [])
                     elif b.block_type in ("Transfer Fcn", "State-Space"):
                         out_signals[b] = state_output(b, state_vec)
                     elif b.block_type in discrete_tf:
@@ -3154,7 +3246,16 @@ class SimulationEngine:
 
             # Phase C: Compute continuous state derivatives dX/dt
             dX = np.zeros(total_states, dtype=float)
+            for b in fmus.instances if fmus else ():
+                # Also without states: the last request must see the final inputs,
+                # because the model's event indicators are read from it.
+                inputs = [self._as_scalar(self._extract_port_signal(out_signals, conn)) for conn in source_map[b]]
+                derivatives = fmus.derivatives(b, t, state_vec, inputs)
+                if b in state_slices:
+                    dX[state_slices[b]] = derivatives
             for b, sl in state_slices.items():
+                if b.block_type == "Modelica Model":
+                    continue
                 conn = source_map[b][0] if source_map[b] else None
                 u_in = self._as_scalar(self._extract_port_signal(out_signals, conn))
                 if b.block_type == "Integrator":
@@ -3193,6 +3294,7 @@ class SimulationEngine:
         monotone values in [0, 1]. Run against a detached model in GUI workers.
         Scope results and CSV sinks are published only on successful completion.
         """
+        from fmu_runtime import FmuSet, HeldValues
         from octalink_engine_support import SOLVERS, SimulationCancelled, ode23_interval, ode45_interval, sdirk4_step
         if solver not in SOLVERS:
             raise ValueError(f"Solver must be one of: {', '.join(SOLVERS)}.")
@@ -3210,6 +3312,8 @@ class SimulationEngine:
                 raise SimulationCancelled("Simulation cancelled.")
 
         check_cancelled()
+        from modelica_support import resolve_blocks
+        resolve_blocks(root_scene, cancel_check)
         (blocks, source_map, parsed, state_slices,
          ss_models, has_direct_ft, sorted_direct, total_states) = self.compile_graph(root_scene)
 
@@ -3281,91 +3385,117 @@ class SimulationEngine:
                 init_name = p.get("initial_state", names[0] if names else "S0")
                 Z_chart[b] = names.index(init_name) if init_name in names else 0
 
-        evaluate_network = self._build_evaluator(
-            blocks, source_map, parsed, state_slices, ss_models,
-            has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=dt,
-            Z_dtf=Z_dtf, Z_chart=Z_chart, algebraic_loops=self.algebraic_loops,
-            Z_dint=Z_dint, Z_rand=Z_rand, Z_ratelim=Z_ratelim, Z_backlash=Z_backlash, Z_tdelay=Z_tdelay,
-            Z_mem=Z_mem, Z_idelay=Z_idelay, Z_wn=Z_wn, Z_cnt=Z_cnt, Z_detect=Z_detect
-        )
+        # Each FMU runs in a process of its own until the simulation ends.
+        fmus = FmuSet(blocks, parsed, state_slices, epsilon)
+        try:
+            evaluate_network = self._build_evaluator(
+                blocks, source_map, parsed, state_slices, ss_models,
+                has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=dt,
+                Z_dtf=Z_dtf, Z_chart=Z_chart, algebraic_loops=self.algebraic_loops,
+                Z_dint=Z_dint, Z_rand=Z_rand, Z_ratelim=Z_ratelim, Z_backlash=Z_backlash, Z_tdelay=Z_tdelay,
+                Z_mem=Z_mem, Z_idelay=Z_idelay, Z_wn=Z_wn, Z_cnt=Z_cnt, Z_detect=Z_detect, fmus=fmus
+            )
 
-        next_sample = {b: 0 for b in sample_periods}
-        if progress_callback is not None:
-            progress_callback(0.0)
-        progress_stride = max(1, len(schedule) // 100)
-        for step, t in enumerate(schedule):
-            check_cancelled()
-            hits = set()
-            for b, ts in sample_periods.items():
-                if abs(t - next_sample[b] * ts) <= epsilon:
-                    hits.add(b)
-                    next_sample[b] += 1
-            # All delay outputs commit simultaneously. Inputs captured below
-            # are pending until the next sample; RK stages see the held output.
-            for b in hits:
-                if b in pending_delay:
-                    Z_delay[b] = pending_delay[b]
-                if b in pending_dint:
-                    Z_dint[b] = pending_dint[b]
-                if b in pending_idelay:
-                    Z_idelay[b].popleft()
-                    Z_idelay[b].append(pending_idelay[b])
-            signals, k1 = evaluate_network(t, X, update_discrete=True, step_idx=step, sample_hits=hits)
-            for b in Z_mem:
-                Z_mem[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
-            for b, hist in Z_tdelay.items():
-                u_td = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
-                hist.append((t, u_td))
-            for b in sinks:
-                logged[b][0].append(t)
-                logged[b][1].append(list(signals[b]))
-            for b in hits:
-                if b in Z_delay:
-                    pending_delay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
-                elif b in Z_idelay:
-                    pending_idelay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
-                elif b in Z_dint:
-                    u_di = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
-                    pending_dint[b] = Z_dint[b] + parsed[b]["gain"] * parsed[b]["sample_time"] * u_di
-                elif b in Z_dtf and ss_models[b][0].shape[0]:
-                    # x[k+1] = A x[k] + B u[k]; the output stays held until the next hit.
-                    A, B, _, _ = ss_models[b]
-                    u_k = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
-                    Z_dtf[b]["x"] = A @ Z_dtf[b]["x"] + B[:, 0] * u_k
-                    if not np.all(np.isfinite(Z_dtf[b]["x"])):
-                        raise ValueError(f"{b.name}: non-finite discrete state at t={t:g}.")
-
-            if total_states > 0 and step + 1 < len(schedule):
-                t_next = schedule[step + 1]
+            def integrate(t, X, k1, t_next, t_end):
+                """One step of the selected solver from (t, X), where the derivative is k1."""
                 h = t_next - t
-                # Source discontinuities are right-continuous in recorded
-                # outputs, but the preceding interval integrates their left
-                # limit (otherwise RK4 adds a spurious h/6 impulse).
-                t_end = math.nextafter(t_next, t) if t_next in step_events else t_next
                 if solver == "sdirk4":
-                    X = sdirk4_step(lambda time, state: evaluate_network(time, state)[1], t, X, k1, h, t_end)
-                elif solver == "ode45":
-                    X = ode45_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
-                elif solver == "ode23":
-                    X = ode23_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
-                elif solver == "ode1":
-                    X = X + h * k1
-                elif solver == "ode2":
+                    return sdirk4_step(lambda time, state: evaluate_network(time, state)[1], t, X, k1, h, t_end)
+                if solver == "ode45":
+                    return ode45_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
+                if solver == "ode23":
+                    return ode23_interval(lambda time, state: evaluate_network(time, state)[1], t, X, k1, t_next, t_end)
+                if solver == "ode1":
+                    return X + h * k1
+                if solver == "ode2":
                     _, k2 = evaluate_network(t_end, X + h * k1)
-                    X = X + 0.5 * h * (k1 + k2)
+                    return X + 0.5 * h * (k1 + k2)
+                _, k2 = evaluate_network(t + 0.5 * h, X + 0.5 * h * k1)
+                _, k3 = evaluate_network(t + 0.5 * h, X + 0.5 * h * k2)
+                _, k4 = evaluate_network(t_end, X + h * k3)
+                return X + (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+
+            next_sample = {b: 0 for b in sample_periods}
+            if progress_callback is not None:
+                progress_callback(0.0)
+            progress_stride = max(1, len(schedule) // 100)
+            for step, t in enumerate(schedule):
+                check_cancelled()
+                hits = set()
+                for b, ts in sample_periods.items():
+                    if abs(t - next_sample[b] * ts) <= epsilon:
+                        hits.add(b)
+                        next_sample[b] += 1
+                # All delay outputs commit simultaneously. Inputs captured below
+                # are pending until the next sample; RK stages see the held output.
+                for b in hits:
+                    if b in pending_delay:
+                        Z_delay[b] = pending_delay[b]
+                    if b in pending_dint:
+                        Z_dint[b] = pending_dint[b]
+                    if b in pending_idelay:
+                        Z_idelay[b].popleft()
+                        Z_idelay[b].append(pending_idelay[b])
+                if fmus:
+                    # A model's event can change what the blocks sampled now have read,
+                    # so every repetition starts from the values held before this step.
+                    held = HeldValues((Z_zoh, Z_relay, Z_dtf, Z_chart, Z_rand, Z_ratelim, Z_backlash,
+                                       Z_wn, Z_cnt, Z_detect))
+
+                    def evaluate_step(time, state):
+                        held.restore()
+                        return evaluate_network(time, state, update_discrete=True, step_idx=step, sample_hits=hits)
+                    if step == 0:
+                        fmus.initialize(t, X, evaluate_step)
+                    signals, k1 = fmus.settle(t, X, evaluate_step)
                 else:
-                    _, k2 = evaluate_network(t + 0.5 * h, X + 0.5 * h * k1)
-                    _, k3 = evaluate_network(t + 0.5 * h, X + 0.5 * h * k2)
-                    _, k4 = evaluate_network(t_end, X + h * k3)
-                    X = X + (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
-                if not np.all(np.isfinite(X)):
-                    raise ValueError(f"Non-finite state at t={t_next:g}; reduce dt or check the model.")
-            if progress_callback is not None and step % progress_stride == 0:
-                progress_callback((step + 1) / len(schedule))
+                    signals, k1 = evaluate_network(t, X, update_discrete=True, step_idx=step, sample_hits=hits)
+                for b in Z_mem:
+                    Z_mem[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                for b, hist in Z_tdelay.items():
+                    u_td = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                    hist.append((t, u_td))
+                for b in sinks:
+                    logged[b][0].append(t)
+                    logged[b][1].append(list(signals[b]))
+                for b in hits:
+                    if b in Z_delay:
+                        pending_delay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                    elif b in Z_idelay:
+                        pending_idelay[b] = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                    elif b in Z_dint:
+                        u_di = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                        pending_dint[b] = Z_dint[b] + parsed[b]["gain"] * parsed[b]["sample_time"] * u_di
+                    elif b in Z_dtf and ss_models[b][0].shape[0]:
+                        # x[k+1] = A x[k] + B u[k]; the output stays held until the next hit.
+                        A, B, _, _ = ss_models[b]
+                        u_k = self._as_scalar(self._extract_port_signal(signals, source_map[b][0]))
+                        Z_dtf[b]["x"] = A @ Z_dtf[b]["x"] + B[:, 0] * u_k
+                        if not np.all(np.isfinite(Z_dtf[b]["x"])):
+                            raise ValueError(f"{b.name}: non-finite discrete state at t={t:g}.")
+
+                if (total_states > 0 or fmus) and step + 1 < len(schedule):
+                    t_next = schedule[step + 1]
+                    # Source discontinuities are right-continuous in recorded
+                    # outputs, but the preceding interval integrates their left
+                    # limit (otherwise RK4 adds a spurious h/6 impulse).
+                    t_end = math.nextafter(t_next, t) if t_next in step_events else t_next
+                    if fmus:
+                        X = fmus.advance(t, X, k1, t_next, t_end, integrate, evaluate_network)
+                    else:
+                        X = integrate(t, X, k1, t_next, t_end)
+                    if not np.all(np.isfinite(X)):
+                        raise ValueError(f"Non-finite state at t={t_next:g}; reduce dt or check the model.")
+                if progress_callback is not None and step % progress_stride == 0:
+                    progress_callback((step + 1) / len(schedule))
+        finally:
+            fmus.close()
 
         check_cancelled()
         self.last_port_values = {}
         for b, val in signals.items():
+            if b.block_type == "Modelica Model":
+                continue                    # its outputs carry its block_id
             bid = getattr(b, "block_id", id(b))
             if isinstance(val, (list, tuple)):
                 self.last_port_values[bid] = f"[{', '.join(f'{float(x):.3g}' for x in val[:3])}]"

@@ -20,7 +20,8 @@ def pack_octalink_package():
 
     inst = os.path.join(source_dir, "inst")
     for name in ("octalink_gui.py", "mvp_editor.py", "mvp_model.py", "octalink_engine_support.py",
-                 "simulation_service.py", "octave_backend.py", "c_export.py", "linear_analysis.py"):
+                 "simulation_service.py", "octave_backend.py", "c_export.py", "linear_analysis.py",
+                 "modelica_support.py", "modelica_dialog.py", "fmu_host.py", "fmu_runtime.py"):
         shutil.copy2(os.path.join(current_dir, name), os.path.join(inst, name))
         print(f"Synchronized {name}")
     examples = os.path.join(inst, "examples")
@@ -28,6 +29,9 @@ def pack_octalink_package():
     for name in sorted(os.listdir(os.path.join(current_dir, "examples"))):
         if name.endswith(".json"):
             shutil.copy2(os.path.join(current_dir, "examples", name), os.path.join(examples, name))
+
+    shutil.copytree(os.path.join(current_dir, "examples", "modelica"), os.path.join(examples, "modelica"),
+                    dirs_exist_ok=True)
 
     print(f"Packaging {source_dir} -> {output_tar}...")
     with tarfile.open(output_tar, "w:gz") as tar:

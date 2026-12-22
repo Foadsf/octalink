@@ -15,7 +15,8 @@ dependencies = ["PyQt6>=6.4", "numpy>=1.20", "matplotlib>=3.5"]
 octalink-gui = "octalink_gui:main"
 
 [tool.setuptools]
-py-modules = ["octalink_gui", "mvp_editor", "mvp_model", "octalink_engine_support", "simulation_service", "octave_backend", "c_export", "linear_analysis", "simulink_widgets", "slx_import"]
+py-modules = ["octalink_gui", "mvp_editor", "mvp_model", "octalink_engine_support", "simulation_service", "octave_backend", "c_export", "linear_analysis", "simulink_widgets", "slx_import", "modelica_support", "modelica_dialog", "fmu_host", "fmu_runtime"]
 
 [tool.setuptools.data-files]
 "share/octalink/examples" = ["examples/*.json"]
+"share/octalink/examples/modelica" = ["examples/modelica/*.mo"]

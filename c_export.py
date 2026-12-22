@@ -55,6 +55,10 @@ def export_c_model(document, specs, dt, base_filepath):
     scene = detached_graph(document, specs)
     engine = SimulationEngine()
     (blocks, sources, params, slices, models, direct, order, ns) = engine.compile_graph(scene)
+    modelica = [b.name for b in blocks if b.block_type == "Modelica Model"]
+    if modelica:
+        raise ValueError(f"{', '.join(modelica)}: C export does not support Modelica blocks, because the compiled "
+                         "model is a separate library and not C99 source. Simulate the diagram in Python or GNU Octave.")
     # The C runtime is explicit RK4 with a straight-line evaluation order. The
     # implicit SDIRK4 solver and algebraic-loop Newton run in the Python engine
     # and GNU Octave only; such models are refused before any file is written.

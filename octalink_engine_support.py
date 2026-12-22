@@ -376,6 +376,9 @@ def port_counts(kind, params, spec):
     elif kind == "Logical Operator":
         op = str(params.get("operator", "AND")).strip().upper()
         inputs = 1 if op == "NOT" else max(2, min(64, int(params.get("inputs", 2))))
+    elif kind == "Modelica Model":
+        from modelica_support import port_names
+        inputs, outputs = map(len, port_names(params))
     return inputs, outputs
 
 

@@ -6,6 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from modelica_support import make_paths_absolute, make_paths_relative
 from octalink_engine_support import SOLVERS, port_counts, resolve_variables
 
 # 4.1 adds the Model Workspace ("variables") and parameter-sized Sum/Product,
@@ -108,12 +109,15 @@ def read_document(path, specs):
         from slx_import import import_slx_document
         return validate_document(import_slx_document(p, specs), specs)
     with open(p, encoding="utf-8") as stream:
-        return validate_document(json.load(stream), specs)
+        data = validate_document(json.load(stream), specs)
+    make_paths_absolute(data, p.parent)
+    return data
 
 
 def save_document(path, data, specs):
     data = validate_document(data, specs)
     path = Path(path).resolve()
+    make_paths_relative(data, path.parent)
     fd, temporary = tempfile.mkstemp(prefix=".octalink-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:

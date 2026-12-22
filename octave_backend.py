@@ -6,6 +6,7 @@ Newton iterations of algebraic loops. No Oct2Py,
 shell, shared Octave session, or Python runtime is needed by exported scripts.
 """
 import ast
+import json
 import math
 import os
 from pathlib import Path
@@ -127,13 +128,16 @@ def translate_expression(expression, signal="u_vec", variables=None):
     return emit(tree)
 
 
-def _compile(document, specs):
+def _compile(document, specs, cancel_check=None):
     # Deferred import avoids GUI/backend import cycles. The compiler itself
     # touches detached records only; no QWidget or Octave process is created.
     from mvp_model import detached_graph
     from octalink_gui import SimulationEngine
+    from modelica_support import resolve_blocks
     engine = SimulationEngine()
-    compiled = engine.compile_graph(detached_graph(document, specs))
+    scene = detached_graph(document, specs)
+    resolve_blocks(scene, cancel_check)
+    compiled = engine.compile_graph(scene)
     blocks, sources, parsed, slices, ss, direct, order, nstates = compiled
     stop, dt = float(document.get("stop_time", 10)), float(document.get("dt", .01))
     max_intervals = 250000
@@ -379,13 +383,258 @@ endfunction
 '''
 
 
-def _generate(document, specs, standalone=False):
+def _solver_step(solver):
+    """Octave statements that advance x by one step of the solver, given k1."""
+    if solver == "sdirk4":
+        return ["x=ol_sdirk4(t,x,z,hits,k1,h,t_end);"]
+    if solver == "ode45":
+        return ["x=ol_ode45(t,x,z,hits,k1,tn,t_end);"]
+    if solver == "ode23":
+        return ["x=ol_ode23(t,x,z,hits,k1,tn,t_end);"]
+    if solver == "ode1":
+        return ["x=x+h*k1;"]
+    if solver == "ode2":
+        return ["k2=ol_evaluate(t_end,x+h*k1,z,false,hits);", "x=x+0.5*h*(k1+k2);"]
+    return ["k2=ol_evaluate(t+h/2,x+h*k1/2,z,false,hits);",
+            "k3=ol_evaluate(t+h/2,x+h*k2/2,z,false,hits);",
+            "k4=ol_evaluate(t_end,x+h*k3,z,false,hits);",
+            "x=x+h*(k1+2*k2+2*k3+k4)/6;"]
+
+
+def _fmu_helpers(solver, epsilon):
+    """Modelica blocks in Octave: the host protocol and the events of fmu_runtime.FmuSet.
+
+    Octave integrates the FMU's states with everything else; the FMU itself runs
+    in the same host process as for the Python engine, reached through popen2.
+    """
+    import fmu_runtime as runtime
+    from fmu_host import ACCEPT, EVALUATE, EVENT, HOST_START_SECONDS, INITIALIZE
+    step = "\n  ".join(_solver_step(solver))
+    return f'''
+function flag = ol_fmu_request(k, op, t, x, u)
+  global OL_FMU
+  f = OL_FMU{{k}};
+  fwrite(f.in, [op; t; x(:); u(:)], 'double', 0, 'ieee-le'); fflush(f.in);
+  flag = ol_fmu_receive(k, x, u, t);
+endfunction
+function r = ol_fmu_read(f, count, type)
+  % On Windows popen2 gives a pipe that does not wait: no data yet looks like the
+  % end of the file. The host keeps f.alive open, and Windows deletes a file only
+  % when no process has it open, so the file tells whether the host still runs.
+  r = zeros(0,1); polls = 0; ended = false; started = tic();
+  while numel(r) < count
+    more = fread(f.out, count - numel(r), type, 0, 'ieee-le');
+    r = [r; more];
+    if isempty(more)
+      if ended || (~ispc() && feof(f.out))
+        error('OctaLink: %s: the FMU process ended', f.name);
+      endif
+      fclear(f.out); polls++;
+      if polls > 2000
+        pause(0.002);
+        if mod(polls, 50) == 0
+          if exist(f.alive, 'file'), ended = unlink(f.alive) == 0;
+          else ended = toc(started) > {HOST_START_SECONDS}; endif
+        endif
+      endif
+    endif
+  endwhile
+endfunction
+function flag = ol_fmu_receive(k, x, u, t)
+  global OL_FMU
+  f = OL_FMU{{k}}; r = ol_fmu_read(f, f.size, 'double');
+  if r(1) ~= 0
+    error('OctaLink: %s: %s', f.name, char(ol_fmu_read(f, r(2), 'uint8')'));
+  endif
+  f.next = r(2); flag = r(3) ~= 0; n = 3;
+  f.y = r(n+1:n+f.ny); n = n + f.ny;
+  f.dx = r(n+1:n+f.nx); n = n + f.nx;
+  f.z = r(n+1:n+f.nz); n = n + f.nz;
+  f.x = r(n+1:n+f.nx); f.u = u(:); f.t = t;
+  OL_FMU{{k}} = f;
+endfunction
+function ol_fmu_evaluate(k, t, x, u)
+  global OL_FMU
+  f = OL_FMU{{k}};
+  if ~(isequal(t, f.t) && isequal(x, f.x) && isequal(u, f.u))
+    ol_fmu_request(k, {EVALUATE}, t, x, u);
+  endif
+endfunction
+function y = ol_fmu_output(k, t, x, port, which, values)
+  % Inputs this output does not depend on keep their latest values.
+  global OL_FMU
+  u = OL_FMU{{k}}.u; u(which) = values;
+  ol_fmu_evaluate(k, t, x, u);
+  y = OL_FMU{{k}}.y(port);
+endfunction
+function dx = ol_fmu_derivatives(k, t, x, u)
+  global OL_FMU
+  ol_fmu_evaluate(k, t, x, u);
+  dx = OL_FMU{{k}}.dx;
+endfunction
+function ol_fmu_settle(k)
+  global OL_FMU
+  OL_FMU{{k}}.above = OL_FMU{{k}}.z > 0;
+  OL_FMU{{k}}.event_inputs = OL_FMU{{k}}.u(OL_FMU{{k}}.discrete);
+  OL_FMU{{k}}.asked = false;
+endfunction
+function names = ol_fmu_names()
+  global OL_FMU
+  names = strjoin(cellfun(@(f) f.name, OL_FMU, 'UniformOutput', false), ', ');
+endfunction
+function x = ol_fmu_initialize(t, x, z, hits)
+  % Initial states that agree with the inputs the diagram gives the models.
+  global OL_FMU
+  for iteration = 1:{runtime.INITIAL_ITERATIONS} + numel(OL_FMU)
+    used = cell(size(OL_FMU));
+    for k = 1:numel(OL_FMU)
+      used{{k}} = OL_FMU{{k}}.u;
+      ol_fmu_request(k, {INITIALIZE}, t, zeros(OL_FMU{{k}}.nx,1), used{{k}});
+      ol_fmu_settle(k);
+      x(OL_FMU{{k}}.states) = OL_FMU{{k}}.x;
+    endfor
+    ol_evaluate(t, x, z, true, hits);
+    settled = true;
+    for k = 1:numel(OL_FMU)
+      settled = settled && all(abs(used{{k}} - OL_FMU{{k}}.u) <= {_number(runtime.INITIAL_TOLERANCE)}*(1 + abs(OL_FMU{{k}}.u)));
+    endfor
+    if settled, return; endif
+  endfor
+  error(['OctaLink: %s: the initial values of the Modelica blocks and of their inputs do not settle. ' ...
+         'Give the model fixed start values or put a delay in the loop'], ol_fmu_names());
+endfunction
+function [x, changed] = ol_fmu_events(t, x)
+  global OL_FMU
+  changed = false;
+  for k = 1:numel(OL_FMU)
+    f = OL_FMU{{k}};
+    if f.asked || f.next <= t + {_number(epsilon)} || any((f.z > 0) ~= f.above) || any(f.event_inputs ~= f.u(f.discrete))
+      ol_fmu_request(k, {EVENT}, min(t, f.next), f.x, f.u);
+      ol_fmu_settle(k);
+      x(f.states) = OL_FMU{{k}}.x; changed = true;
+    endif
+  endfor
+endfunction
+function [k1, z, out, x] = ol_fmu_settled(t, x, z0, update, hits)
+  % Evaluate at t and handle events until none is left. Every repetition starts
+  % from the discrete values z0 held before this step.
+  for iteration = 1:{runtime.EVENT_ITERATIONS}
+    [k1, z, out] = ol_evaluate(t, x, z0, update, hits);
+    [x, changed] = ol_fmu_events(t, x);
+    if ~changed, return; endif
+  endfor
+  error('OctaLink: %s: events at t=%g do not settle after {runtime.EVENT_ITERATIONS} iterations', ol_fmu_names(), t);
+endfunction
+function x = ol_step(t, x, z, hits, k1, tn, t_end)
+  h = tn - t;
+  {step}
+  ol_finite(x);
+endfunction
+function [values, changed] = ol_fmu_indicators()
+  % Margins of all indicators: positive before an event, not after it.
+  global OL_FMU
+  values = zeros(0,1); changed = false(0,1);
+  for k = 1:numel(OL_FMU)
+    f = OL_FMU{{k}}; sides = 2*f.above - 1;
+    values = [values; f.z.*sides]; changed = [changed; (f.z > 0) ~= f.above];
+  endfor
+endfunction
+function x = ol_fmu_advance(t, x, z, hits, k1, tn, t_end)
+  % From t to tn, stopping at every event of a model on the way.
+  global OL_FMU
+  t0 = t;
+  for event = 1:{runtime.INTERVAL_EVENTS}
+    target = tn; limit = t_end;
+    next = min(cellfun(@(f) f.next, OL_FMU));
+    if next < tn - {_number(epsilon)}, target = next; limit = next; endif
+    low_z = ol_fmu_indicators();
+    reached = ol_step(t, x, z, hits, k1, target, limit);
+    ol_evaluate(limit, reached, z, false, hits);
+    [high_z, changed] = ol_fmu_indicators();
+    if any(changed)
+      [located, reached] = ol_fmu_locate(t, x, z, hits, k1, target, reached, low_z, high_z, changed);
+      if located < target, target = located; limit = located; endif
+      ol_evaluate(limit, reached, z, false, hits);
+    endif
+    for k = 1:numel(OL_FMU)
+      OL_FMU{{k}}.asked = ol_fmu_request(k, {ACCEPT}, limit, OL_FMU{{k}}.x, OL_FMU{{k}}.u);
+    endfor
+    x = reached;
+    if target >= tn - {_number(epsilon)}, return; endif
+    [k1, ~, ~, x] = ol_fmu_settled(target, x, z, false, hits);
+    t = target;
+  endfor
+  error('OctaLink: %s: more than {runtime.INTERVAL_EVENTS} events between t=%g and t=%g; the model is chattering', ol_fmu_names(), t0, tn);
+endfunction
+function [high, state] = ol_fmu_locate(t, x, z, hits, k1, target, reached, low_z, high_z, changed)
+  % First sign change of an indicator in (t, target], by the Illinois method.
+  low = t; high = target; state = reached;
+  low_weight = 1; high_weight = 1; side = 0;
+  tolerance = {_number(runtime.LOCATE_TOLERANCE)}*max(1, abs(t));
+  for iteration = 1:{runtime.LOCATE_ITERATIONS}
+    if high - low <= tolerance, return; endif
+    before = low_weight*min(low_z(changed)); after = high_weight*min(high_z(changed));
+    if before > 0 && after < 0, fraction = before/(before - after); else fraction = 0.5; endif
+    guard = min(0.1, 0.25*tolerance/(high - low));
+    middle = low + min(1 - guard, max(guard, fraction))*(high - low);
+    if ~(low < middle && middle < high), return; endif
+    trial = ol_step(t, x, z, hits, k1, middle, middle);
+    ol_evaluate(middle, trial, z, false, hits);
+    [values, crossings] = ol_fmu_indicators();
+    if any(crossings)
+      high = middle; high_z = values; state = trial; changed = crossings;
+      high_weight = 1; if side == 1, low_weight /= 2; else low_weight = 1; endif
+      side = 1;
+    else
+      low = middle; low_z = values;
+      low_weight = 1; if side == -1, high_weight /= 2; else high_weight = 1; endif
+      side = -1;
+    endif
+  endfor
+endfunction
+'''
+
+
+def _fmu_setup(modelica, parsed, slices, jobs):
+    """Octave statements that start one host process per Modelica block.
+
+    ``jobs`` receives the files the hosts read, by name relative to the script.
+    """
+    from fmu_host import alive_path
+    from modelica_support import host_command, host_job
+    lines = ["global OL_FMU", "OL_FMU = cell(1,%d);" % len(modelica)]
+    for k, block in enumerate(modelica, 1):
+        description = block.modelica
+        name = f"fmu_{block.block_id}.json"
+        jobs[name] = json.dumps(host_job(block, parsed[block]["values"]))
+        program, *arguments = host_command(name)
+        states = slices.get(block, slice(0, 0))
+        inputs = description["inputs"]
+        discrete = [i for i, p in enumerate(inputs, 1) if p["type"] != "Real" or p["discrete"]]
+        lines += [f"[to_fmu,from_fmu,pid] = popen2({_string(program)}, {{{','.join(map(_string, arguments))}}});",
+                  f"f = struct('name',{_string(block.name)},'in',to_fmu,'out',from_fmu,'pid',pid,'nx',{description['states']},"
+                  f"'ny',{len(description['outputs'])},'nz',{description['indicators']},"
+                  f"'size',{3 + len(description['outputs']) + 2 * description['states'] + description['indicators']},"
+                  f"'alive',{_string(alive_path(name))},'t',NaN,'y',[],'dx',[],'z',[],'x',[],'next',Inf,'asked',false,'above',[],'event_inputs',[]);",
+                  f"f.u = {_matrix_literal([p['start'] for p in inputs])}(:); f.discrete = {_matrix_literal(discrete)}(:);",
+                  f"f.states = ({states.start + 1}:{states.stop})';",
+                  f"OL_FMU{{{k}}} = f; ol_fmu_receive({k}, zeros(f.nx,1), f.u, NaN);"]
+    return lines
+
+
+def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
     from octalink_engine_support import SOLVERS
     solver = document.get("solver", "rk4")
     if solver not in SOLVERS:
         raise ValueError(f"Solver must be one of: {', '.join(SOLVERS)}.")
-    engine, compiled, schedule, periods, events, epsilon, sinks, labels = _compile(document, specs)
+    engine, compiled, schedule, periods, events, epsilon, sinks, labels = _compile(document, specs, cancel_check)
     blocks, sources, parsed, slices, ss, direct, order, nstates = compiled
+    modelica = [b for b in blocks if b.block_type == "Modelica Model"]
+    if modelica and standalone:
+        raise ValueError(f"{', '.join(b.name for b in modelica)}: a standalone .m script cannot contain a Modelica block, "
+                         "because the compiled model runs in a process of its own that needs Python. "
+                         "Simulate the diagram with the GNU Octave engine instead.")
+    fmu_index = {b: k for k, b in enumerate(modelica, 1)}
     index = {b: i + 1 for i, b in enumerate(blocks)}
     discrete_tf = ("Discrete Transfer Fcn", "Discrete Zero-Pole")
     # Discrete transfer states live in z after the per-block held values.
@@ -406,6 +655,9 @@ def _generate(document, specs, standalone=False):
     def state(b):
         sl = slices[b]
         return f"x({sl.start + 1}:{sl.stop})" if sl.stop - sl.start > 1 else f"x({sl.start + 1})"
+
+    def fmu_states(b):
+        return state(b) if b in slices else "zeros(0,1)"
 
     evaluated = [b for b in blocks if not direct[b]] + order
     loops = engine.algebraic_loops
@@ -441,6 +693,8 @@ def _generate(document, specs, standalone=False):
         lines.append(_ode45_helper())
     elif solver == "ode23":
         lines.append(_ode23_helper())
+    if modelica:
+        lines.append(_fmu_helpers(solver, epsilon))
     evaluate_lines = ["function [dx,z,out] = ol_evaluate(t,x,z,update,hits)",
                       "%CONSTANTS%",
                       f"dx = zeros({nstates},1);"]
@@ -555,6 +809,13 @@ def _generate(document, specs, standalone=False):
             expression = f"z({i})"
         elif kind == "Integrator":
             expression = state(b)
+        elif kind == "Modelica Model":
+            expression = "0"        # its outputs are blocks of their own
+        elif kind == "Modelica Output":
+            owner = b.modelica_block
+            which = ",".join(str(i + 1) for i in b.input_indices)
+            expression = (f"ol_fmu_output({fmu_index[owner]},t,{fmu_states(owner)},{b.output_index + 1},"
+                          f"[{which}],[{';'.join(raw)}])")
         elif kind in ("Unit Delay", "Zero-Order Hold", "Relay"):
             expression = f"z({i})"
             if kind == "Zero-Order Hold":
@@ -633,8 +894,16 @@ def _generate(document, specs, standalone=False):
         elif k in loop_calls:
             evaluate_lines += loop_calls.pop(k)
     lines = header + loop_functions + evaluate_lines
+    for b in modelica:
+        # Also without states: the last request must see the final inputs,
+        # because the model's event indicators are read from it.
+        inputs = ";".join(source(c) for c in sources[b])
+        target = f"dx({slices[b].start + 1}:{slices[b].stop}) = " if b in slices else ""
+        lines.append(f"{target}ol_fmu_derivatives({fmu_index[b]},t,{fmu_states(b)},[{inputs}]);")
     for b, sl in slices.items():
         kind, p = b.block_type, parsed[b]
+        if kind == "Modelica Model":
+            continue
         u = source(sources[b][0])
         if kind == "Integrator":
             derivative = u
@@ -669,6 +938,8 @@ def _generate(document, specs, standalone=False):
         if b.block_type in ("Unit Delay", "Relay"):
             key = "initial_condition" if b.block_type == "Unit Delay" else "off_val"
             lines.append(f"z({index[b]})={_number(parsed[b][key])};")
+    if modelica:
+        lines += _fmu_setup(modelica, parsed, slices, {} if jobs is None else jobs)
     for s, b in enumerate(sinks, 1):
         lines.append(f"Y{s}=zeros(numel(times),{len(labels[b.block_id])});")
     lines += ["stride=max(1,floor(numel(times)/100));",
@@ -680,7 +951,11 @@ def _generate(document, specs, standalone=False):
     if delay_indices:
         lines += [f"delay_indices={_matrix_literal(delay_indices)};",
                   "commit=delay_indices(hits(delay_indices) & has_pending(delay_indices)); z(commit)=pending(commit);"]
-    lines.append("[k1,z,out]=ol_evaluate(t,x,z,true,hits);")
+    if modelica:
+        lines += ["if step==1, x=ol_fmu_initialize(t,x,z,hits); endif",
+                  "[k1,z,out,x]=ol_fmu_settled(t,x,z,true,hits);"]
+    else:
+        lines.append("[k1,z,out]=ol_evaluate(t,x,z,true,hits);")
     for s, b in enumerate(sinks, 1):
         lines.append(f"Y{s}(step,:)=out{{{export_slot[f'v_{index[b]}']}}};")
     for b in blocks:
@@ -695,25 +970,14 @@ def _generate(document, specs, standalone=False):
                          f"+{_matrix_literal(B)}*out{{{export_slot[source(sources[b][0])]}}}; ol_finite(z); endif")
     # Serialize IEEE nextafter endpoints so every time-dependent block sees
     # exactly the same left endpoint as Python, without an Octave package.
-    lines += [f"if {nstates}>0 && step<numel(times)", "tn=times(step+1); h=tn-t; t_end=tn;"]
+    lines += [f"if {nstates + len(modelica)}>0 && step<numel(times)", "tn=times(step+1); h=tn-t; t_end=tn;"]
     for event in sorted(events):
         lines.append(f"if tn == {_number(event)}, t_end={_number(math.nextafter(event,0))}; endif")
-    if solver == "sdirk4":
-        lines.append("x=ol_sdirk4(t,x,z,hits,k1,h,t_end); ol_finite(x); endif")
-    elif solver == "ode45":
-        lines.append("x=ol_ode45(t,x,z,hits,k1,tn,t_end); ol_finite(x); endif")
-    elif solver == "ode23":
-        lines.append("x=ol_ode23(t,x,z,hits,k1,tn,t_end); ol_finite(x); endif")
-    elif solver == "ode1":
-        lines.append("x=x+h*k1; ol_finite(x); endif")
-    elif solver == "ode2":
-        lines += ["k2=ol_evaluate(t_end,x+h*k1,z,false,hits);",
-                  "x=x+0.5*h*(k1+k2); ol_finite(x); endif"]
+    if modelica:
+        lines.append("x=ol_fmu_advance(t,x,z,hits,k1,tn,t_end); ol_finite(x); endif")
     else:
-        lines += ["k2=ol_evaluate(t+h/2,x+h*k1/2,z,false,hits);",
-                  "k3=ol_evaluate(t+h/2,x+h*k2/2,z,false,hits);",
-                  "k4=ol_evaluate(t_end,x+h*k3,z,false,hits);",
-                  "x=x+h*(k1+2*k2+2*k3+k4)/6; ol_finite(x); endif"]
+        *statements, last = _solver_step(solver)
+        lines += [*statements, last + " ol_finite(x); endif"]
     lines += [
               "if mod(step-1,stride)==0 || step==numel(times), fprintf('OCTALINK_PROGRESS %.17g\\n',step/numel(times)); fflush(stdout); endif",
               "endfor"]
@@ -721,6 +985,8 @@ def _generate(document, specs, standalone=False):
         label_values = ",".join(_string(l) for l in labels[b.block_id])
         lines += [f"results({s}).id={b.block_id}; results({s}).time=times;",
                   f"results({s}).values=Y{s}; results({s}).labels={{{label_values}}};"]
+    if modelica:
+        lines += ["for k=1:numel(OL_FMU), fclose(OL_FMU{k}.in); fclose(OL_FMU{k}.out); waitpid(OL_FMU{k}.pid); endfor"]
     lines += ["endfunction", "octalink_results=ol_run();",
               "outdir=fileparts(mfilename('fullpath'));",
               "for sink=1:numel(octalink_results)",
@@ -772,13 +1038,17 @@ def run_octave_simulation(document, specs, executable=None, cancel_check=None, p
     timeout = float(os.environ.get("OCTALINK_OCTAVE_TIMEOUT", "600"))
     if not math.isfinite(timeout) or not 0 < timeout <= 86400:
         raise ValueError("OCTALINK_OCTAVE_TIMEOUT must be finite and in (0,86400].")
-    source, schedule, sinks, labels = _generate(document, specs)
+    modelica_jobs = {}
+    source, schedule, sinks, labels = _generate(document, specs, cancel_check=cancel_check, jobs=modelica_jobs)
     check_cancelled()
     if progress_callback is not None:
         progress_callback(0.0)
-    with tempfile.TemporaryDirectory(prefix="octalink-octave-") as directory:
+    with tempfile.TemporaryDirectory(prefix="octalink-octave-",
+                                     ignore_cleanup_errors=bool(modelica_jobs)) as directory:
         job = Path(directory)
         (job / "octalink_job.m").write_text(source, encoding="utf-8")
+        for name, content in modelica_jobs.items():
+            (job / name).write_text(content, encoding="utf-8")
         stdout_path, stderr_path = job / "stdout.txt", job / "stderr.txt"
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         start = time.monotonic()
@@ -837,3 +1107,13 @@ def run_octave_simulation(document, specs, executable=None, cancel_check=None, p
             if process is not None and process.poll() is None:
                 process.kill()
                 process.wait(timeout=10)
+            if modelica_jobs and os.name == "nt":
+                # After an error the FMU hosts end just behind Octave, and until
+                # then Windows does not let their inherited files be deleted.
+                for _ in range(100):
+                    try:
+                        stdout_path.unlink(missing_ok=True)
+                        stderr_path.unlink(missing_ok=True)
+                        break
+                    except PermissionError:
+                        time.sleep(.05)

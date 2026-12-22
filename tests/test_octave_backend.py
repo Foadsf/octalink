@@ -185,7 +185,8 @@ class BackendLiveTests(unittest.TestCase):
         np.testing.assert_allclose(np.asarray(values)[:, 0], truth, atol=1e-14, rtol=0)
 
     def test_all_shipped_examples(self):
-        for path in sorted((ROOT / "examples").glob("*.json")):
+        # The Modelica examples need JModelica; tests/test_modelica.py covers them.
+        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith("modelica_")):
             with self.subTest(example=path.name):
                 results = self.assert_matches_python(json.loads(path.read_text(encoding="utf-8")))
                 print(f"MEASUREMENT: Octave/Python {path.name}: {len(results)} matching sinks")
