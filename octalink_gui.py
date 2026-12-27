@@ -823,6 +823,23 @@ BLOCK_SPECS = {
         "params": {"model file": "", "model class": "", "extra outputs": "", "interface": ""},
         "color": "#F3E5F5",
         "symbol": "Modelica"
+    },
+    # An EES / LibreSolvE equation system solved by the unmodified `lse` CLI
+    # (persistent `lse serve` session). Ports come from `inputs` and `outputs`.
+    "LibreSolvE Model": {
+        "category": "User-Defined",
+        "inputs": 1,
+        "outputs": 1,
+        "direct_feedthrough": True,
+        "params": {
+            "model file": "",
+            "equations": "y = 2 * u",
+            "inputs": "u",
+            "outputs": "y",
+            "auto units": "false",
+        },
+        "color": "#E6F4F1",
+        "symbol": "EES/LSE"
     }
 }
 
@@ -1015,6 +1032,14 @@ class BlockItem(QGraphicsItem):
         except ValueError:
             return [], []
 
+    def libresolve_ports(self):
+        """Port names of a LibreSolvE block, shown inside it; empty for an unreadable draft."""
+        from libresolve_support import port_names
+        try:
+            return port_names(self.params)
+        except ValueError:
+            return [], []
+
     def _compute_dimensions(self):
         if self.block_type == "Sum":
             size = max(56, self._input_count_hint() * 22)
@@ -1036,6 +1061,11 @@ class BlockItem(QGraphicsItem):
             self.width, self.height = 110, 60
         elif self.block_type == "Modelica Model":
             inputs, outputs = self.modelica_ports()
+            longest = max([len(name) for name in inputs + outputs], default=0)
+            self.width = 120 + 5 * max(0, min(longest, 12) - 4) * (2 if inputs and outputs else 1)
+            self.height = max(66, 22 * max(len(inputs), len(outputs)) + 12)
+        elif self.block_type == "LibreSolvE Model":
+            inputs, outputs = self.libresolve_ports()
             longest = max([len(name) for name in inputs + outputs], default=0)
             self.width = 120 + 5 * max(0, min(longest, 12) - 4) * (2 if inputs and outputs else 1)
             self.height = max(66, 22 * max(len(inputs), len(outputs)) + 12)
@@ -1597,6 +1627,22 @@ class BlockItem(QGraphicsItem):
                     painter.drawText(QRectF(9, port.pos().y() - 8, self.width - 18, 16),
                                      side | Qt.AlignmentFlag.AlignVCenter, name)
 
+        elif self.block_type == "LibreSolvE Model":
+            painter.setPen(QColor("#0C7A6B"))
+            painter.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            title = os.path.basename(str(self.params.get("model file", ""))) or "LibreSolvE"
+            painter.drawText(rect.adjusted(4, 3, -4, 0), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                             painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, int(self.width) - 8))
+            painter.setFont(QFont("Segoe UI", 7))
+            painter.setPen(QColor("#1E293B"))
+            for ports, names, left in ((self.in_ports, self.libresolve_ports()[0], not self.flipped),
+                                       (self.out_ports, self.libresolve_ports()[1], self.flipped)):
+                side = Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight
+                for port, name in zip(ports, names):
+                    name = name if len(name) <= 12 else name[:11] + "…"
+                    painter.drawText(QRectF(9, port.pos().y() - 8, self.width - 18, 16),
+                                     side | Qt.AlignmentFlag.AlignVCenter, name)
+
         else:
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.spec["symbol"])
 
@@ -2029,6 +2075,8 @@ class SimCanvasScene(QGraphicsScene):
                         self.parent_window.show_properties()
                 elif item.block_type == "Modelica Model" and hasattr(self.parent_window, "edit_modelica_block"):
                     self.parent_window.edit_modelica_block(item)
+                elif item.block_type == "LibreSolvE Model" and hasattr(self.parent_window, "edit_libresolve_block"):
+                    self.parent_window.edit_libresolve_block(item)
                 else:
                     ParamDialog(item, self.parent_window).exec()
                 return
@@ -2207,6 +2255,7 @@ class SimulationEngine:
         # scalar with exactly the inputs it depends on. Ordering, algebraic loops
         # and signal widths then need no special case for several outputs.
         modelica_outputs = {b: self._modelica_outputs(b) for b in prim_blocks if b.block_type == "Modelica Model"}
+        libresolve_outputs = {b: self._libresolve_outputs(b) for b in prim_blocks if b.block_type == "LibreSolvE Model"}
 
         def resolve_source(in_port: PortItem, visited=None):
             if visited is None:
@@ -2252,6 +2301,8 @@ class SimulationEngine:
 
             if src_blk in modelica_outputs:
                 return (modelica_outputs[src_blk][src_port.index], 0)
+            if src_blk in libresolve_outputs:
+                return (libresolve_outputs[src_blk][src_port.index], 0)
             return (src_blk, src_port.index)
 
         def visible_name(in_port):
@@ -2272,11 +2323,14 @@ class SimulationEngine:
                     return f"{src_blk.name}/{outports[src_port.index].name}"
             if src_blk in modelica_outputs:
                 return modelica_outputs[src_blk][src_port.index].name
+            if src_blk in libresolve_outputs:
+                return libresolve_outputs[src_blk][src_port.index].name
             return src_blk.name
 
         source_map = {}
         self.signal_names = {}
         prim_blocks += [port for ports in modelica_outputs.values() for port in ports]
+        prim_blocks += [port for ports in libresolve_outputs.values() for port in ports]
         for b in prim_blocks:
             source_map[b] = [resolve_source(p) for p in b.in_ports]
             for index, port in enumerate(b.in_ports):
@@ -2305,6 +2359,23 @@ class SimulationEngine:
             ports.append(port)
         return ports
 
+    def _libresolve_outputs(self, block):
+        from libresolve_support import OUTPUT_TYPE, read_interface
+        from mvp_model import GraphObject
+        info = getattr(block, "libresolve", None) or read_interface(block.params)
+        outputs = info["outputs"]
+        inputs = info["inputs"]
+        ports = []
+        for index, out_name in enumerate(outputs):
+            port = GraphObject(block_id=block.block_id, block_type=OUTPUT_TYPE, params={},
+                               name=f"{block.name}/{out_name}" if len(outputs) > 1 else block.name,
+                               spec={"direct_feedthrough": bool(inputs)},
+                               libresolve_block=block, output_index=index)
+            port.in_ports = list(block.in_ports)
+            port.out_ports = [GraphObject(parent_block=port, index=0, wires=block.out_ports[index].wires)]
+            ports.append(port)
+        return ports
+
     def prepare_blocks(self, blocks):
         """Parse and validate block semantics independently of draft wiring.
 
@@ -2317,6 +2388,7 @@ class SimulationEngine:
         has_direct_ft = {}
         total_states = 0
 
+        from libresolve_support import LibreSolvEError, read_interface as read_lse_interface, resolve_model_source as resolve_lse_source
         from modelica_support import CLASS_KEY, FILE_KEY, ModelicaError, parameter_values
         from octalink_engine_support import normalize_operators
         for b in blocks:
@@ -2334,6 +2406,19 @@ class SimulationEngine:
                 if description["states"]:
                     state_slices[b] = slice(total_states, total_states + description["states"])
                     total_states += description["states"]
+                continue
+            if b.block_type == "LibreSolvE Model":
+                try:
+                    info = read_lse_interface(b.params)
+                    resolve_lse_source(b.params)
+                except LibreSolvEError as exc:
+                    raise LibreSolvEError(f"{b.name}: {exc}") from None
+                parsed[b] = info
+                has_direct_ft[b] = False
+                continue
+            if b.block_type == "LibreSolvE Output":
+                parsed[b] = {}
+                has_direct_ft[b] = bool(b.spec["direct_feedthrough"])
                 continue
             for k, v in b.params.items():
                 try:
@@ -2799,7 +2884,7 @@ class SimulationEngine:
                          has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=0.01,
                          Z_dtf=None, Z_chart=None, algebraic_loops=(),
                          Z_dint=None, Z_rand=None, Z_ratelim=None, Z_backlash=None, Z_tdelay=None,
-                         Z_mem=None, Z_idelay=None, Z_wn=None, Z_cnt=None, Z_detect=None, fmus=None):
+                         Z_mem=None, Z_idelay=None, Z_wn=None, Z_cnt=None, Z_detect=None, fmus=None, lse_set=None):
         Z_dtf = {} if Z_dtf is None else Z_dtf
         Z_chart = {} if Z_chart is None else Z_chart
         Z_dint = {} if Z_dint is None else Z_dint
@@ -2837,6 +2922,8 @@ class SimulationEngine:
             ]
             if b.block_type == "Modelica Output":
                 return fmus.output(b, t, state_vec, [self._as_scalar(value) for value in raw_inputs])
+            if b.block_type == "LibreSolvE Output":
+                return lse_set.output(b, t, [self._as_scalar(value) for value in raw_inputs])
             vector_block = b.block_type in self.VECTOR_INPUT_BLOCKS
             u0 = self._as_scalar(raw_inputs[0]) if raw_inputs and not vector_block else 0.0
 
@@ -3220,6 +3307,8 @@ class SimulationEngine:
                         out_signals[b] = float(Z_delay[b])
                     elif b.block_type == "Modelica Output":
                         out_signals[b] = fmus.output(b, t, state_vec, [])
+                    elif b.block_type == "LibreSolvE Output":
+                        out_signals[b] = lse_set.output(b, t, [])
                     elif b.block_type in ("Transfer Fcn", "State-Space"):
                         out_signals[b] = state_output(b, state_vec)
                     elif b.block_type in discrete_tf:
@@ -3312,8 +3401,11 @@ class SimulationEngine:
                 raise SimulationCancelled("Simulation cancelled.")
 
         check_cancelled()
+        from libresolve_runtime import LibreSolvESet
+        from libresolve_support import resolve_blocks as resolve_lse_blocks
         from modelica_support import resolve_blocks
         resolve_blocks(root_scene, cancel_check)
+        resolve_lse_blocks(root_scene, cancel_check)
         (blocks, source_map, parsed, state_slices,
          ss_models, has_direct_ft, sorted_direct, total_states) = self.compile_graph(root_scene)
 
@@ -3387,13 +3479,14 @@ class SimulationEngine:
 
         # Each FMU runs in a process of its own until the simulation ends.
         fmus = FmuSet(blocks, parsed, state_slices, epsilon)
+        lse_set = LibreSolvESet([b for b in blocks if b.block_type == "LibreSolvE Model"])
         try:
             evaluate_network = self._build_evaluator(
                 blocks, source_map, parsed, state_slices, ss_models,
                 has_direct_ft, sorted_direct, total_states, Z_delay, Z_zoh, Z_relay, dt=dt,
                 Z_dtf=Z_dtf, Z_chart=Z_chart, algebraic_loops=self.algebraic_loops,
                 Z_dint=Z_dint, Z_rand=Z_rand, Z_ratelim=Z_ratelim, Z_backlash=Z_backlash, Z_tdelay=Z_tdelay,
-                Z_mem=Z_mem, Z_idelay=Z_idelay, Z_wn=Z_wn, Z_cnt=Z_cnt, Z_detect=Z_detect, fmus=fmus
+                Z_mem=Z_mem, Z_idelay=Z_idelay, Z_wn=Z_wn, Z_cnt=Z_cnt, Z_detect=Z_detect, fmus=fmus, lse_set=lse_set
             )
 
             def integrate(t, X, k1, t_next, t_end):
@@ -3490,11 +3583,12 @@ class SimulationEngine:
                     progress_callback((step + 1) / len(schedule))
         finally:
             fmus.close()
+            lse_set.close()
 
         check_cancelled()
         self.last_port_values = {}
         for b, val in signals.items():
-            if b.block_type == "Modelica Model":
+            if b.block_type in ("Modelica Model", "LibreSolvE Model"):
                 continue                    # its outputs carry its block_id
             bid = getattr(b, "block_id", id(b))
             if isinstance(val, (list, tuple)):

@@ -1,0 +1,96 @@
+{
+  "version": "4.1",
+  "backend": "python",
+  "solver": "rk4",
+  "stop_time": 2.0,
+  "dt": 0.1,
+  "description": "Dynamic steam turbine stage coupling an OctaLink pressure ramp with a live IAPWS-IF97 LibreSolvE Model block.",
+  "variables": {},
+  "root": {
+    "connection_style": "orthogonal",
+    "blocks": [
+      {
+        "id": 1,
+        "type": "Step",
+        "name": "P_setpoint",
+        "x": 60,
+        "y": 100,
+        "params": {
+          "step_time": "0.5",
+          "initial_val": "6000",
+          "final_val": "10000"
+        }
+      },
+      {
+        "id": 2,
+        "type": "Constant",
+        "name": "T_inlet",
+        "x": 60,
+        "y": 210,
+        "params": {
+          "value": "500"
+        }
+      },
+      {
+        "id": 3,
+        "type": "LibreSolvE Model",
+        "name": "SteamTurbine",
+        "x": 270,
+        "y": 120,
+        "params": {
+          "model file": "libresolve/SteamTurbineStage.lse",
+          "equations": "",
+          "inputs": "P_in, T_in",
+          "outputs": "W_dot, h_out",
+          "auto units": "false"
+        }
+      },
+      {
+        "id": 4,
+        "type": "Scope",
+        "name": "TurbinePower",
+        "x": 520,
+        "y": 100,
+        "params": {
+          "title": "Turbine Power W_dot (kW)"
+        }
+      },
+      {
+        "id": 5,
+        "type": "Scope",
+        "name": "ExhaustEnthalpy",
+        "x": 520,
+        "y": 210,
+        "params": {
+          "title": "Exhaust Enthalpy h_out (kJ/kg)"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "from_block": 1,
+        "from_port": 0,
+        "to_block": 3,
+        "to_port": 0
+      },
+      {
+        "from_block": 2,
+        "from_port": 0,
+        "to_block": 3,
+        "to_port": 1
+      },
+      {
+        "from_block": 3,
+        "from_port": 0,
+        "to_block": 4,
+        "to_port": 0
+      },
+      {
+        "from_block": 3,
+        "from_port": 1,
+        "to_block": 5,
+        "to_port": 0
+      }
+    ]
+  }
+}

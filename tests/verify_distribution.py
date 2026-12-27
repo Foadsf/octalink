@@ -8,7 +8,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("octalink_gui.py", "mvp_editor.py", "mvp_model.py", "octalink_engine_support.py",
            "simulation_service.py", "octave_backend.py", "c_export.py", "linear_analysis.py",
-           "modelica_support.py", "modelica_dialog.py", "fmu_host.py", "fmu_runtime.py")
+           "modelica_support.py", "modelica_dialog.py", "fmu_host.py", "fmu_runtime.py",
+           "libresolve_support.py", "libresolve_runtime.py", "libresolve_host.py", "libresolve_dialog.py")
 archive = ROOT/"octalink-0.1.0.tar.gz"
 wheel = ROOT/"artifacts"/"octalink-0.1.0-py3-none-any.whl"
 

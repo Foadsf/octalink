@@ -379,6 +379,9 @@ def port_counts(kind, params, spec):
     elif kind == "Modelica Model":
         from modelica_support import port_names
         inputs, outputs = map(len, port_names(params))
+    elif kind == "LibreSolvE Model":
+        from libresolve_support import port_names
+        inputs, outputs = map(len, port_names(params))
     return inputs, outputs
 
 

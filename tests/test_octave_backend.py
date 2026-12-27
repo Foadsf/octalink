@@ -186,7 +186,7 @@ class BackendLiveTests(unittest.TestCase):
 
     def test_all_shipped_examples(self):
         # The Modelica examples need JModelica; tests/test_modelica.py covers them.
-        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith("modelica_")):
+        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith(("modelica_", "libresolve_"))):
             with self.subTest(example=path.name):
                 results = self.assert_matches_python(json.loads(path.read_text(encoding="utf-8")))
                 print(f"MEASUREMENT: Octave/Python {path.name}: {len(results)} matching sinks")

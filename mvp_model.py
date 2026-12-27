@@ -6,6 +6,8 @@ import os
 import tempfile
 from pathlib import Path
 
+from libresolve_support import make_paths_absolute as make_lse_paths_absolute
+from libresolve_support import make_paths_relative as make_lse_paths_relative
 from modelica_support import make_paths_absolute, make_paths_relative
 from octalink_engine_support import SOLVERS, port_counts, resolve_variables
 
@@ -111,6 +113,7 @@ def read_document(path, specs):
     with open(p, encoding="utf-8") as stream:
         data = validate_document(json.load(stream), specs)
     make_paths_absolute(data, p.parent)
+    make_lse_paths_absolute(data, p.parent)
     return data
 
 
@@ -118,6 +121,7 @@ def save_document(path, data, specs):
     data = validate_document(data, specs)
     path = Path(path).resolve()
     make_paths_relative(data, path.parent)
+    make_lse_paths_relative(data, path.parent)
     fd, temporary = tempfile.mkstemp(prefix=".octalink-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:

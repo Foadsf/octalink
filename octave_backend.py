@@ -133,10 +133,12 @@ def _compile(document, specs, cancel_check=None):
     # touches detached records only; no QWidget or Octave process is created.
     from mvp_model import detached_graph
     from octalink_gui import SimulationEngine
+    from libresolve_support import resolve_blocks as resolve_lse_blocks
     from modelica_support import resolve_blocks
     engine = SimulationEngine()
     scene = detached_graph(document, specs)
     resolve_blocks(scene, cancel_check)
+    resolve_lse_blocks(scene, cancel_check)
     compiled = engine.compile_graph(scene)
     blocks, sources, parsed, slices, ss, direct, order, nstates = compiled
     stop, dt = float(document.get("stop_time", 10)), float(document.get("dt", .01))
@@ -602,6 +604,82 @@ endfunction
 '''
 
 
+def _lse_helpers():
+    """LibreSolvE Model blocks in Octave: persistent binary pipe host over popen2."""
+    from libresolve_host import EVALUATE, HOST_START_SECONDS
+    return f'''
+function r = ol_lse_read(f, count)
+  r = zeros(0,1,'uint8'); polls = 0; ended = false; started = tic();
+  while numel(r) < count
+    more = fread(f.out, count - numel(r), 'uint8=>uint8');
+    r = [r; more];
+    if isempty(more)
+      if ended
+        error('OctaLink: %s: the LibreSolvE host process ended', f.name);
+      endif
+      fclear(f.out); polls++;
+      if polls > 2000
+        pause(0.002);
+        if mod(polls, 50) == 0, ended = ol_lse_ended(f, started); endif
+      endif
+    endif
+  endwhile
+endfunction
+function ended = ol_lse_ended(f, started)
+  if ~ispc()
+    ended = waitpid(f.pid, WNOHANG) ~= 0;
+  elseif exist(f.alive, 'file')
+    ended = unlink(f.alive) == 0;
+  else
+    ended = toc(started) > {HOST_START_SECONDS};
+  endif
+endfunction
+function ol_lse_ready(k)
+  global OL_LSE
+  f = OL_LSE{{k}};
+  code = typecast(ol_lse_read(f, 8), 'double');
+  if code ~= 0
+    error('OctaLink: %s: %s', f.name, char(ol_lse_read(f, code)'));
+  endif
+endfunction
+function y = ol_lse_output(k, t, port, values)
+  global OL_LSE
+  f = OL_LSE{{k}};
+  u = values(:);
+  if ~(f.evaluated && isequal(u, f.u))
+    fwrite(f.in, [{EVALUATE}; t; u], 'double', 0, 'ieee-le'); fflush(f.in);
+    r = typecast(ol_lse_read(f, 8 * (1 + f.ny)), 'double');
+    if r(1) ~= 0
+      error('OctaLink: %s: %s', f.name, char(ol_lse_read(f, r(2))'));
+    endif
+    f.y = r(2:end);
+    f.u = u;
+    f.evaluated = true;
+    OL_LSE{{k}} = f;
+  endif
+  y = OL_LSE{{k}}.y(port);
+endfunction'''
+
+
+def _lse_setup(libresolve, jobs):
+    """Octave statements that start one persistent host process per LibreSolvE block."""
+    from libresolve_host import alive_path
+    from libresolve_support import host_command, host_job
+    lines = ["global OL_LSE", "OL_LSE = cell(1,%d);" % len(libresolve)]
+    for k, block in enumerate(libresolve, 1):
+        name = f"lse_{block.block_id}.json"
+        job = host_job(block)
+        jobs[name] = json.dumps(job)
+        program, *arguments = host_command(name)
+        lines += [
+            f"[to_lse,from_lse,pid] = popen2({_string(program)}, {{{','.join(map(_string, arguments))}}});",
+            f"f = struct('name',{_string(block.name)},'in',to_lse,'out',from_lse,'pid',pid,"
+            f"'ny',{len(job['outputs'])},'alive',{_string(alive_path(name))},'u',[],'y',[],'evaluated',false);",
+            f"OL_LSE{{{k}}} = f; ol_lse_ready({k});",
+        ]
+    return lines
+
+
 def _fmu_setup(modelica, parsed, slices, jobs):
     """Octave statements that start one host process per Modelica block.
 
@@ -641,7 +719,13 @@ def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
         raise ValueError(f"{', '.join(b.name for b in modelica)}: a standalone .m script cannot contain a Modelica block, "
                          "because the compiled model runs in a process of its own that needs Python. "
                          "Simulate the diagram with the GNU Octave engine instead.")
+    libresolve = [b for b in blocks if b.block_type == "LibreSolvE Model"]
+    if libresolve and standalone:
+        raise ValueError(f"{', '.join(b.name for b in libresolve)}: a standalone .m script cannot contain a LibreSolvE block, "
+                         "because the equation model is solved via the external lse CLI host. "
+                         "Simulate the diagram with the GNU Octave engine instead.")
     fmu_index = {b: k for k, b in enumerate(modelica, 1)}
+    lse_index = {b: k for k, b in enumerate(libresolve, 1)}
     index = {b: i + 1 for i, b in enumerate(blocks)}
     discrete_tf = ("Discrete Transfer Fcn", "Discrete Zero-Pole")
     # Discrete transfer states live in z after the per-block held values.
@@ -702,6 +786,8 @@ def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
         lines.append(_ode23_helper())
     if modelica:
         lines.append(_fmu_helpers(solver, epsilon))
+    if libresolve:
+        lines.append(_lse_helpers())
     evaluate_lines = ["function [dx,z,out] = ol_evaluate(t,x,z,update,hits)",
                       "%CONSTANTS%",
                       f"dx = zeros({nstates},1);"]
@@ -823,6 +909,11 @@ def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
             which = ",".join(str(i + 1) for i in b.input_indices)
             expression = (f"ol_fmu_output({fmu_index[owner]},t,{fmu_states(owner)},{b.output_index + 1},"
                           f"[{which}],[{';'.join(raw)}])")
+        elif kind == "LibreSolvE Model":
+            expression = "0"        # its outputs are blocks of their own
+        elif kind == "LibreSolvE Output":
+            owner = b.libresolve_block
+            expression = f"ol_lse_output({lse_index[owner]},t,{b.output_index + 1},[{';'.join(raw)}])"
         elif kind in ("Unit Delay", "Zero-Order Hold", "Relay"):
             expression = f"z({i})"
             if kind == "Zero-Order Hold":
@@ -947,6 +1038,8 @@ def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
             lines.append(f"z({index[b]})={_number(parsed[b][key])};")
     if modelica:
         lines += _fmu_setup(modelica, parsed, slices, {} if jobs is None else jobs)
+    if libresolve:
+        lines += _lse_setup(libresolve, {} if jobs is None else jobs)
     for s, b in enumerate(sinks, 1):
         lines.append(f"Y{s}=zeros(numel(times),{len(labels[b.block_id])});")
     lines += ["stride=max(1,floor(numel(times)/100));",
@@ -997,6 +1090,9 @@ def _generate(document, specs, standalone=False, cancel_check=None, jobs=None):
         # end of its input before all are closed.
         lines += ["for k=1:numel(OL_FMU), fclose(OL_FMU{k}.in); fclose(OL_FMU{k}.out); endfor",
                   "for k=1:numel(OL_FMU), waitpid(OL_FMU{k}.pid); endfor"]
+    if libresolve:
+        lines += ["for k=1:numel(OL_LSE), fclose(OL_LSE{k}.in); fclose(OL_LSE{k}.out); endfor",
+                  "for k=1:numel(OL_LSE), waitpid(OL_LSE{k}.pid); endfor"]
     lines += ["endfunction", "octalink_results=ol_run();",
               "outdir=fileparts(mfilename('fullpath'));",
               "for sink=1:numel(octalink_results)",

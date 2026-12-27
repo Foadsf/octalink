@@ -215,6 +215,9 @@ def analyze_scene(scene, engine, source_id=None, sink_id=None, channel=-1,
     modelica = [b.name for b in old_blocks if b.block_type == "Modelica Model"]
     if modelica:
         raise ValueError(f"{', '.join(modelica)}: linear analysis does not support Modelica blocks.")
+    libresolve = [b.name for b in old_blocks if b.block_type == "LibreSolvE Model"]
+    if libresolve:
+        raise ValueError(f"{', '.join(libresolve)}: linear analysis does not support LibreSolvE blocks.")
     clones = {b: GraphObject(block_id=getattr(b, "block_id", None), name=b.name, block_type=b.block_type) for b in old_blocks}
     blocks = list(clones.values())
     source_map = {clones[b]: [(clones[src], port) for src, port in connections] for b, connections in old_map.items()}

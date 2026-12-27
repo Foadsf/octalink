@@ -454,6 +454,7 @@ def create_mvp_window(base, module):
                 "Workspace": self.action("Model Workspace...", self.edit_model_workspace, "Ctrl+Shift+W"),
                 "ConfigParams": self.action("Model Settings...", self.open_config_params, "Ctrl+E"),
                 "JModelica": self.action("JModelica Settings...", self.configure_jmodelica),
+                "LibreSolvE": self.action("LibreSolvE Settings...", self.configure_libresolve),
                 "DataInspector": self.action("Data Inspector", self.open_data_inspector),
                 "AutoArrange": self.action("Auto-Arrange", self.auto_arrange_diagram, "Ctrl+Shift+A"),
             }
@@ -652,6 +653,7 @@ def create_mvp_window(base, module):
             row = group(modeling, "Design Data")
             tool(row, "Model Workspace", self.edit_model_workspace, "m_code")
             tool(row, "JModelica Settings", self.configure_jmodelica, "cat_User-Defined")
+            tool(row, "LibreSolvE Settings", self.configure_libresolve, "cat_User-Defined")
             modeling.addStretch()
             formatting = tab("Format")
             row = group(formatting, "Layout")
@@ -893,6 +895,8 @@ def create_mvp_window(base, module):
             self.property_edits = {}
             if block.block_type == "Modelica Model":
                 self.show_modelica_properties(block, form)
+            elif block.block_type == "LibreSolvE Model":
+                self.show_libresolve_properties(block, form)
             else:
                 for key, value in block.params.items():
                     edit = QLineEdit(str(value))
@@ -954,6 +958,47 @@ def create_mvp_window(base, module):
                 os.environ.pop("OCTALINK_JMODELICA", None)
             self.log(jmodelica_status())
 
+        def show_libresolve_properties(self, block, form):
+            from libresolve_support import AUTO_UNITS_KEY, FILE_KEY, INPUTS_KEY, OUTPUTS_KEY
+            file = str(block.params.get(FILE_KEY, ""))
+            text = QLabel(Path(file).name if file else "(Inline EES equations)")
+            text.setToolTip(file)
+            text.setWordWrap(True)
+            form.addRow("Model", text)
+            choose = QPushButton("Equations, File and Ports…")
+            choose.clicked.connect(lambda: self.edit_libresolve_block(block))
+            form.addRow(choose)
+            for key in (INPUTS_KEY, OUTPUTS_KEY, AUTO_UNITS_KEY):
+                edit = QLineEdit(str(block.params.get(key, "")))
+                edit.setAccessibleName(key.title())
+                form.addRow(key.title(), edit)
+                self.property_edits[key] = edit
+
+        def edit_libresolve_block(self, block):
+            if self.worker:
+                return
+            from libresolve_dialog import LibreSolvEBlockDialog
+            doc_path = str(self.file_path) if self.file_path else ""
+            dialog = LibreSolvEBlockDialog(block, doc_path, self)
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_params is not None:
+                self.apply_block_parameters(block, block.name, dialog.result_params)
+                self.show_properties()
+            dialog.deleteLater()
+
+        def configure_libresolve(self):
+            """Choose the LibreSolvE CLI (`lse`) for this session (OCTALINK_LIBRESOLVE)."""
+            from libresolve_support import discover_libresolve
+            current = os.environ.get("OCTALINK_LIBRESOLVE", "")
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Select LibreSolvE CLI executable (lse)", current or str(Path.home()),
+                "Executables (*.exe *);;All Files (*)"
+            )
+            if not path:
+                return
+            os.environ["OCTALINK_LIBRESOLVE"] = path
+            found = discover_libresolve()
+            self.log(f"LibreSolvE: {found}" if found else f"LibreSolvE: {path} is not valid.")
+
         def _rewire_modelica(self, block, params):
             """Give the block its new ports and keep each wire on the port it was drawn to, by name.
 
@@ -1008,6 +1053,9 @@ def create_mvp_window(base, module):
                 from modelica_support import OWN_KEYS
                 params = {key: value for key, value in params.items() if value}
                 params = {**{key: block.params.get(key, "") for key in OWN_KEYS}, **params}
+            elif block.block_type == "LibreSolvE Model":
+                from libresolve_support import EQUATIONS_KEY, FILE_KEY
+                params = {**{FILE_KEY: block.params.get(FILE_KEY, ""), EQUATIONS_KEY: block.params.get(EQUATIONS_KEY, "")}, **params}
             self.apply_block_parameters(block, name, params)
 
         def apply_block_parameters(self, block, name, params):
@@ -1021,7 +1069,7 @@ def create_mvp_window(base, module):
                         entry.update(name=name, params=params)
                         # Remove wires to ports that disappear, consistently with Qt rebuild_ports.
                         ni, no = len(block.in_ports), len(block.out_ports)
-                        if block.block_type in ("Mux", "Demux", "Sum", "Product", "Modelica Model"):
+                        if block.block_type in ("Mux", "Demux", "Sum", "Product", "Modelica Model", "LibreSolvE Model"):
                             ni, no = port_counts(block.block_type, dict(block.spec["params"], **params), block.spec)
                         scene["wires"] = [w for w in scene["wires"] if not ((w["to_block"] == block.block_id and w["to_port"] >= ni) or (w["from_block"] == block.block_id and w["from_port"] >= no))]
                     if "sub_scene" in entry:

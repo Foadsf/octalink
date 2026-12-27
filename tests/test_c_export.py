@@ -156,7 +156,7 @@ class CExportTests(unittest.TestCase):
 
     def test_shipped_models_every_time_and_channel(self):
         # The Modelica examples need JModelica; tests/test_modelica.py covers them.
-        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith("modelica_")):
+        for path in sorted(p for p in (ROOT / "examples").glob("*.json") if not p.name.startswith(("modelica_", "libresolve_"))):
             with self.subTest(model=path.name):
                 document = json.loads(path.read_text(encoding="utf-8"))
                 engine = SimulationEngine()

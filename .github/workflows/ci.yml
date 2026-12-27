@@ -144,3 +144,32 @@ jobs:
 
       - name: Compile and simulate Modelica models in both engines
         run: python -u -m unittest discover -v -s tests -p "test_modelica.py"
+
+  libresolve:
+    name: LibreSolvE (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+      OCTALINK_REQUIRE_LIBRESOLVE: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install GNU Octave & Python dependencies
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq --no-install-recommends octave libegl1 libgl1 libxkbcommon0 libdbus-1-3
+          python -m pip install -q numpy PyQt6 matplotlib
+      - name: Download & SHA-256 verify pinned LibreSolvE CLI (v2.1.1)
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/lse" "https://github.com/Foadsf/LibreSolvE/releases/download/v2.1.1/lse-linux-x64"
+          echo "ea3618764d0c484e9115d61954983f0ca72ff350957931670e4a07f4b19c32a0  $RUNNER_TEMP/lse" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/lse"
+          echo "OCTALINK_LIBRESOLVE=$RUNNER_TEMP/lse" >> "$GITHUB_ENV"
+      - name: Test LibreSolvE Model blocks in Python & GNU Octave
+        run: python -u -m unittest discover -v -s tests -p "test_libresolve.py"

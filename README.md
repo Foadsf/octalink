@@ -41,6 +41,10 @@ See [source equations and adaptation choices](docs/INTERNET_MWE_SOURCES.md), [me
 
 The **Modelica Model** block compiles a Modelica model with [JModelica](https://github.com/JModelica/JModelica), or takes a finished FMI 2.0 model-exchange FMU, and simulates it as part of the diagram in both engines, with its states, events and algebraic loops. JModelica is optional and is found automatically once installed. `examples/modelica_dc_motor.json` is a Modelica DC motor under PI control, `examples/modelica_bouncing_ball.json` a bouncing ball with state events. [Modelica models in OctaLink](docs/MODELICA.md) covers installation, use, limits and design.
 
+## LibreSolvE (EES) models
+
+The **LibreSolvE Model** block embeds any [LibreSolvE](https://github.com/Foadsf/LibreSolvE) / EES nonlinear equation system, thermodynamic cycle (IAPWS-IF97 Water/Steam, 70+ fluids, psychrometrics, JANAF combustion), heat transfer correlation, or steady PDE directly into an OctaLink diagram in both the Local Python engine and GNU Octave via the persistent `lse serve` protocol. `examples/libresolve_steam_turbine.json` couples a live IAPWS-IF97 steam turbine stage with an OctaLink pressure ramp. See [LibreSolvE models in OctaLink](docs/LIBRESOLVE.md).
+
 ## Edit
 
 - Drag a block from Library Browser, or double-click blank canvas for quick insert.

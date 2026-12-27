@@ -1,0 +1,14 @@
+{ IAPWS-IF97 Steam Turbine Stage for OctaLink dynamic coupling }
+$UnitSystem SI C kPa kJ mass
+
+P_in = 8000 [kPa]
+T_in = 500 [C]
+P_out = 100 [kPa]
+eta_s = 0.88
+m_dot = 10 [kg/s]
+
+h_in = Enthalpy(Water, T=T_in, P=P_in)
+s_in = Entropy(Water, T=T_in, P=P_in)
+h_out_s = Enthalpy(Water, P=P_out, s=s_in)
+h_out = h_in - eta_s * (h_in - h_out_s)
+W_dot = m_dot * (h_in - h_out)
