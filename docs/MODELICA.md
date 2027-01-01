@@ -4,10 +4,10 @@ The **Modelica Model** block (Library Browser, User-Defined) puts a Modelica mod
 
 ## Set up
 
-JModelica is optional: only a block with Modelica source needs it. A block with an `.fmu` file works without it. The simplest installation is the wheel of [release 2.15.0-rc1](https://github.com/JModelica/JModelica/releases/tag/2.15.0-rc1), in the Python that runs OctaLink:
+JModelica is optional: only a block with Modelica source needs it. A block with an `.fmu` file works without it. The simplest installation is the wheel of [release 2.17.2](https://github.com/JModelica/JModelica/releases/tag/2.17.2), in the Python that runs OctaLink:
 
 ```text
-pip install --no-index --find-links https://github.com/JModelica/JModelica/releases/expanded_assets/2.15.0-rc1 jmodelica
+pip install --no-index --find-links https://github.com/JModelica/JModelica/releases/expanded_assets/2.17.2 jmodelica
 ```
 
 The unpacked archives of the same release work too. OctaLink uses the first of these that exists:
