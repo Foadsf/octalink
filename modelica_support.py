@@ -40,7 +40,7 @@ MAX_FMU_BYTES = 2 * 1024 ** 3
 MAX_PORTS = 64
 INSTALL_HINT = ("JModelica was not found. Install it with\n"
                 "  pip install --no-index --find-links https://github.com/JModelica/JModelica/releases/"
-                "expanded_assets/2.15.0-rc1 jmodelica\n"
+                "expanded_assets/2.17.2 jmodelica\n"
                 "or unpack a bundle and set OCTALINK_JMODELICA to its directory. "
                 "Blocks with an .fmu file work without it.")
 
